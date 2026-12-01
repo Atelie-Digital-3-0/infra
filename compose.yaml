@@ -245,6 +245,9 @@ services:
     volumes:
       - /:/rootfs:ro
       - /var/run:/var/run:ro
+      # Socket explícito: no Docker Desktop o bind de /var/run não o expõe e o
+      # factory docker do cAdvisor falha (sem labels do serviço compose).
+      - /var/run/docker.sock:/var/run/docker.sock:ro
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
       - /dev/disk/:/dev/disk:ro
@@ -267,9 +270,10 @@ services:
     command:
       - --path.rootfs=/host
     # No macOS o Docker roda numa VM Linux: as métricas refletem a VM, não o host.
-    # O mount rslave também pode não ser suportado no Docker Desktop.
+    # Sem "rslave" aqui: o Docker Desktop recusa (/ não é shared/slave mount) e
+    # derrubaria o "make up-full". Em host Linux, compose.prod.yaml pode usar ro,rslave.
     volumes:
-      - /:/host:ro,rslave
+      - /:/host:ro
     expose:
       - "9100"
     healthcheck:

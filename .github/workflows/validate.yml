@@ -32,16 +32,16 @@ jobs:
       - name: Preparar .env
         run: cp .env.example .env
       # Exporters de infra (cadvisor/node/postgres/redis) não funcionam em runner;
-      # rum (alloy) entra quando config/alloy/config.alloy existir (seção S5).
-      - name: Subir stack (core + profiling)
-        run: docker compose --profile profiling up -d
+      # rum (alloy) entra desde a S5 (config/alloy/config.alloy existe).
+      - name: Subir stack (core + profiling + rum)
+        run: docker compose --profile profiling --profile rum up -d
       - name: Aguardar inicialização
         run: sleep 30
       - name: Smoke test
         run: scripts/smoke-test.sh --json
       - name: Coletar logs em caso de falha
         if: failure()
-        run: docker compose --profile profiling logs --no-color > compose-logs.txt
+        run: docker compose --profile profiling --profile rum logs --no-color > compose-logs.txt
       - name: Publicar logs
         if: failure()
         uses: actions/upload-artifact@v4
@@ -51,4 +51,4 @@ jobs:
           if-no-files-found: ignore
       - name: Derrubar stack
         if: always()
-        run: docker compose --profile profiling down -v
+        run: docker compose --profile profiling --profile rum down -v

@@ -1,0 +1,46 @@
+# Blackbox Exporter (v0.26.0) — probes sintéticos.
+# Os alvos ficam em config/prometheus/targets/blackbox-*.yml (file_sd).
+# Readiness NÃO deve depender de terceiros (spec §7): probes de saúde
+# checam apenas o próprio serviço, nunca dependências externas dele.
+modules:
+  # Qualquer 2xx (valid_status_codes vazio = default 2xx).
+  http_2xx:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: []
+      method: GET
+      preferred_ip_protocol: ip4
+      follow_redirects: true
+      fail_if_ssl: false
+
+  # Spring Actuator ("status":"UP") ou serviços não-JVM ("status":"ok").
+  # Regex único com alternância (case exato em cada variante).
+  http_health_up:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: [200]
+      method: GET
+      preferred_ip_protocol: ip4
+      follow_redirects: true
+      fail_if_body_not_matches_regexp:
+        - '"status"\s*:\s*"(UP|ok)"'
+
+  # Expõe probe_ssl_earliest_cert_expiry (alerta < 14d).
+  tls_expiry:
+    prober: http
+    timeout: 5s
+    http:
+      method: GET
+      preferred_ip_protocol: ip4
+      fail_if_not_ssl: true
+      tls_config:
+        insecure_skip_verify: false
+
+  # Portas de infraestrutura (ex.: RabbitMQ 5672).
+  tcp_connect:
+    prober: tcp
+    timeout: 5s
+    tcp:
+      preferred_ip_protocol: ip4

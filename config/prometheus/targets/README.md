@@ -16,5 +16,6 @@ apenas `*.yml.example`; os `.yml` reais são criados na integração de cada ser
     env: dev
 ```
 Arquivos: rabbitmq (também usado por rabbitmq-detailed), keycloak, minio, services,
-blackbox-http, blackbox-health, blackbox-tls. Nos jobs blackbox o alvo é a URL sondada.
+blackbox-http, blackbox-health, blackbox-tls, blackbox-tcp. Nos jobs blackbox o alvo é a
+URL sondada (em blackbox-tcp, `host:porta`).
 Se o `.yml` não existir, o Prometheus apenas registra aviso em log.

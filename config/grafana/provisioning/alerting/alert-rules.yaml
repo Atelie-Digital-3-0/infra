@@ -1,0 +1,902 @@
+# Regras de alerta (Grafana Unified Alerting) — plano §6.4. Gerado/organizado por severidade.
+# Nota: '$values'/'$labels' nas annotations ficam com '$' simples (o provisioning preserva variáveis desconhecidas).
+# noDataState: OK em todas as regras — os serviços (atelie-core, worker, RabbitMQ, MinIO...) ainda não estão
+# conectados; sem dados não deve gerar ruído. execErrState: Error para evidenciar consulta quebrada.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: atelie-p1
+    folder: "Ateliê Alertas"
+    interval: 1m
+    rules:
+      - uid: atelie-p1-core-indisponivel
+        title: "atelie-core indisponível (scrape up == 0)"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "1 - max(up{job=\"atelie-core\"})"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Error
+        for: 1m
+        isPaused: false
+        labels:
+          severity: P1
+          team: atelie
+          service: atelie-core
+        annotations:
+          summary: "atelie-core indisponível"
+          description: "Nenhuma réplica do atelie-core responde ao scrape do Prometheus há mais de 1m (valor {{ $values.B.Value }})."
+          dashboard: "/d/atelie-02"
+          runbook_url: "docs/alerting.md#core-indisponivel"
+      - uid: atelie-p1-core-probe-falhando
+        title: "atelie-core falhando no Blackbox (health)"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "1 - min(probe_success{job=\"blackbox-health\",instance=~\".*atelie-core.*\"})"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Error
+        for: 1m
+        isPaused: false
+        labels:
+          severity: P1
+          team: atelie
+          service: atelie-core
+        annotations:
+          summary: "Probe de saúde do atelie-core falhando"
+          description: "O Blackbox não obtém resposta saudável de /actuator/health do atelie-core há mais de 1m."
+          dashboard: "/d/atelie-01"
+          runbook_url: "docs/alerting.md#core-probe-falhando"
+      - uid: atelie-p1-erro-5xx-checkout-webhooks
+        title: "Taxa de erro 5xx > 5% em checkouts/webhooks"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "sum(rate(http_server_requests_seconds_count{job=\"atelie-core\",status=~\"5..\",uri=~\"/api/orders/checkouts.*|.*webhook.*\"}[2m])) / sum(rate(http_server_requests_seconds_count{job=\"atelie-core\",uri=~\"/api/orders/checkouts.*|.*webhook.*\"}[2m]))"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0.05]}
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        isPaused: false
+        labels:
+          severity: P1
+          team: atelie
+          service: atelie-core
+        annotations:
+          summary: "Erro 5xx acima de 5% em checkouts/webhooks"
+          description: "Taxa de erro 5xx em /api/orders/checkouts/** ou webhooks: {{ $values.B.Value | humanizePercentage }} nos últimos 2m."
+          dashboard: "/d/atelie-03"
+          runbook_url: "docs/alerting.md#erro-5xx-checkout-webhooks"
+      - uid: atelie-p1-dlq-pagamento
+        title: "Mensagem na DLQ orders.payment.dead"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "sum(atelie:queue_depth:sum{queue=\"orders.payment.dead\"})"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        isPaused: false
+        labels:
+          severity: P1
+          team: atelie
+          service: rabbitmq
+        annotations:
+          summary: "Mensagens na DLQ orders.payment.dead"
+          description: "Há {{ $values.B.Value }} mensagem(ns) na DLQ de expiração de pagamento. Consumer pode estar rejeitando mensagens sem log."
+          dashboard: "/d/atelie-04"
+          runbook_url: "docs/alerting.md#dlq-pagamento"
+      - uid: atelie-p1-outbox-dead
+        title: "Eventos da Outbox em estado DEAD"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "sum(atelie_outbox_backlog{status=\"DEAD\"})"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        isPaused: false
+        labels:
+          severity: P1
+          team: atelie
+          service: atelie-core
+        annotations:
+          summary: "Eventos DEAD na Outbox"
+          description: "{{ $values.B.Value }} evento(s) da Outbox esgotaram as tentativas (DEAD) e exigem intervenção manual."
+          dashboard: "/d/atelie-04"
+          runbook_url: "docs/alerting.md#outbox-dead"
+      - uid: atelie-p1-outbox-pending-antigo
+        title: "Backlog PENDING da Outbox mais antigo que 5m"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "max(atelie_outbox_oldest_pending_age_seconds)"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [300]}
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        isPaused: false
+        labels:
+          severity: P1
+          team: atelie
+          service: atelie-core
+        annotations:
+          summary: "Outbox atrasada"
+          description: "O evento PENDING mais antigo da Outbox tem {{ $values.B.Value }}s (limite 300s)."
+          dashboard: "/d/atelie-04"
+          runbook_url: "docs/alerting.md#outbox-pending-antigo"
+      - uid: atelie-p1-redis-aof-falha
+        title: "Redis com falha de escrita AOF"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "min(redis_aof_last_write_status)"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        isPaused: false
+        labels:
+          severity: P1
+          team: atelie
+          service: redis
+        annotations:
+          summary: "Falha de escrita AOF no Redis"
+          description: "redis_aof_last_write_status = {{ $values.B.Value }}. Carrinhos não têm TTL e dependem do AOF."
+          dashboard: "/d/atelie-06"
+          runbook_url: "docs/alerting.md#redis-aof-falha"
+      - uid: atelie-p1-redis-memoria-alta
+        title: "Redis com memória acima de 85%"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "max(redis_memory_used_bytes / (redis_memory_max_bytes > 0))"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0.85]}
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        isPaused: false
+        labels:
+          severity: P1
+          team: atelie
+          service: redis
+        annotations:
+          summary: "Memória do Redis acima de 85%"
+          description: "Uso de memória em relação ao maxmemory: {{ $values.B.Value | humanizePercentage }}."
+          dashboard: "/d/atelie-06"
+          runbook_url: "docs/alerting.md#redis-memoria-alta"
+      - uid: atelie-p1-webhook-divergencia-valor
+        title: "Divergência de valor financeiro em webhook"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "sum(increase(atelie_webhook_received_total{outcome=\"amount_mismatch\"}[5m]))"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        isPaused: false
+        labels:
+          severity: P1
+          team: atelie
+          service: atelie-core
+        annotations:
+          summary: "Webhook com divergência de valor (amount_mismatch)"
+          description: "{{ $values.B.Value }} webhook(s) com valor divergente nos últimos 5m. Investigar imediatamente (financeiro)."
+          dashboard: "/d/atelie-03"
+          runbook_url: "docs/alerting.md#webhook-divergencia-valor"
+      - uid: atelie-p1-slo-burn-rate-rapido
+        title: "Burn rate rápido de SLO (>14.4x em 1h)"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "(slo:sli_error:ratio_rate1h > 14.4 * (1 - slo:objective:ratio)) and (slo:sli_error:ratio_rate5m > 14.4 * (1 - slo:objective:ratio))"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        isPaused: false
+        labels:
+          severity: P1
+          team: atelie
+          service: atelie-core
+        annotations:
+          summary: "SLO {{ $labels.slo }} queimando error budget rápido"
+          description: "O SLO {{ $labels.slo }} consome budget a >14.4x (erro 1h = {{ $values.B.Value }})."
+          dashboard: "/d/atelie-01"
+          runbook_url: "docs/alerting.md#slo-burn-rate-rapido"
+  - orgId: 1
+    name: atelie-p2
+    folder: "Ateliê Alertas"
+    interval: 1m
+    rules:
+      - uid: atelie-p2-latencia-checkout
+        title: "Latência p95 do checkout > 2s"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"atelie-core\",uri=~\"/api/orders/checkouts.*\"}[5m])))"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [2]}
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        isPaused: false
+        labels:
+          severity: P2
+          team: atelie
+          service: atelie-core
+        annotations:
+          summary: "p95 do checkout acima de 2s"
+          description: "p95 = {{ $values.B.Value }}s nos últimos 5m."
+          dashboard: "/d/atelie-02"
+          runbook_url: "docs/alerting.md#latencia-checkout"
+      - uid: atelie-p2-latencia-vitrine
+        title: "Latência p95 da vitrine > 500ms"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"atelie-core\",uri=~\"/api/products.*|/api/stores.*\"}[5m])))"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0.5]}
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        isPaused: false
+        labels:
+          severity: P2
+          team: atelie
+          service: atelie-core
+        annotations:
+          summary: "p95 da vitrine acima de 500ms"
+          description: "p95 = {{ $values.B.Value }}s nos últimos 5m."
+          dashboard: "/d/atelie-01"
+          runbook_url: "docs/alerting.md#latencia-vitrine"
+      - uid: atelie-p2-hikari-saturacao
+        title: "Pool HikariCP saturado (> 85%)"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "max(hikaricp_connections_active / hikaricp_connections_max)"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0.85]}
+        noDataState: OK
+        execErrState: Error
+        for: 3m
+        isPaused: false
+        labels:
+          severity: P2
+          team: atelie
+          service: atelie-core
+        annotations:
+          summary: "Pool HikariCP acima de 85%"
+          description: "Utilização do pool: {{ $values.B.Value | humanizePercentage }}."
+          dashboard: "/d/atelie-02"
+          runbook_url: "docs/alerting.md#hikari-saturacao"
+      - uid: atelie-p2-hikari-conexoes-pendentes
+        title: "Conexões aguardando no pool HikariCP"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "max(hikaricp_connections_pending)"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Error
+        for: 3m
+        isPaused: false
+        labels:
+          severity: P2
+          team: atelie
+          service: atelie-core
+        annotations:
+          summary: "Threads aguardando conexão do pool"
+          description: "{{ $values.B.Value }} thread(s) aguardando conexão há mais de 3m."
+          dashboard: "/d/atelie-02"
+          runbook_url: "docs/alerting.md#hikari-conexoes-pendentes"
+      - uid: atelie-p2-integracao-externa-falhando
+        title: "Falhas em integração externa > 10%"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "sum by (provider) (rate(atelie_external_call_seconds_count{outcome!=\"ok\"}[5m])) / sum by (provider) (rate(atelie_external_call_seconds_count[5m]))"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0.1]}
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        isPaused: false
+        labels:
+          severity: P2
+          team: atelie
+          service: atelie-core
+        annotations:
+          summary: "Integração {{ $labels.provider }} com falhas"
+          description: "{{ $labels.provider }}: {{ $values.B.Value | humanizePercentage }} de falhas nos últimos 5m."
+          dashboard: "/d/atelie-05"
+          runbook_url: "docs/alerting.md#integracao-externa-falhando"
+      - uid: atelie-p2-fila-logs-crescendo
+        title: "Fila do serviço de logs crescendo / sem consumo"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "(deriv(atelie:queue_depth:sum{queue=~\"logs.*\"}[15m]) > 0) and (atelie:queue_depth:sum{queue=~\"logs.*\"} > 100)"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        isPaused: false
+        labels:
+          severity: P2
+          team: atelie
+          service: rabbitmq
+        annotations:
+          summary: "Fila de auditoria {{ $labels.queue }} acumulando"
+          description: "A fila cresce continuamente há 10m (consumidor do atelie-logs possivelmente parado)."
+          dashboard: "/d/atelie-04"
+          runbook_url: "docs/alerting.md#fila-logs-crescendo"
+      - uid: atelie-p2-quartz-sem-sucesso
+        title: "Job Quartz sem execução bem-sucedida há > 5m"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "sum by (exported_job) (increase(atelie_job_execution_seconds_count{outcome=\"success\"}[5m]))"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+        noDataState: OK
+        execErrState: Error
+        for: 1m
+        isPaused: false
+        labels:
+          severity: P2
+          team: atelie
+          service: atelie-core
+        annotations:
+          summary: "Job {{ $labels.exported_job }} sem sucesso"
+          description: "Nenhuma execução com sucesso do job {{ $labels.exported_job }} nos últimos 5m."
+          dashboard: "/d/atelie-04"
+          runbook_url: "docs/alerting.md#quartz-sem-sucesso"
+      - uid: atelie-p2-certificado-tls-expirando
+        title: "Certificado TLS expira em menos de 14 dias"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "min by (instance) ((probe_ssl_earliest_cert_expiry{job=\"blackbox-tls\"} - time()) / 86400)"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: lt, params: [14]}
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        isPaused: false
+        labels:
+          severity: P2
+          team: atelie
+          service: blackbox
+        annotations:
+          summary: "Certificado TLS de {{ $labels.instance }} expirando"
+          description: "Restam {{ $values.B.Value }} dia(s) de validade."
+          dashboard: "/d/atelie-06"
+          runbook_url: "docs/alerting.md#certificado-tls-expirando"
+  - orgId: 1
+    name: atelie-p3
+    folder: "Ateliê Alertas"
+    interval: 5m
+    rules:
+      - uid: atelie-p3-disco-host-alto
+        title: "Disco do host acima de 80%"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "max by (instance) (1 - node_filesystem_avail_bytes{mountpoint=\"/\",fstype!~\"tmpfs|overlay|squashfs\"} / node_filesystem_size_bytes{mountpoint=\"/\",fstype!~\"tmpfs|overlay|squashfs\"})"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0.8]}
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        isPaused: false
+        labels:
+          severity: P3
+          team: atelie
+          service: node-exporter
+        annotations:
+          summary: "Disco de {{ $labels.instance }} acima de 80%"
+          description: "Uso: {{ $values.B.Value | humanizePercentage }} (cobre o volume do PostgreSQL no host)."
+          dashboard: "/d/atelie-06"
+          runbook_url: "docs/alerting.md#disco-host-alto"
+      - uid: atelie-p3-disco-minio-alto
+        title: "Capacidade do MinIO acima de 80%"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "1 - minio_cluster_capacity_usable_free_bytes / minio_cluster_capacity_usable_total_bytes"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0.8]}
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        isPaused: false
+        labels:
+          severity: P3
+          team: atelie
+          service: minio
+        annotations:
+          summary: "Capacidade do MinIO acima de 80%"
+          description: "Uso: {{ $values.B.Value | humanizePercentage }}."
+          dashboard: "/d/atelie-06"
+          runbook_url: "docs/alerting.md#disco-minio-alto"
+      - uid: atelie-p3-caffeine-hit-ratio-baixo
+        title: "Hit ratio do cache Caffeine abaixo de 70%"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "sum(rate(cache_gets_total{job=\"atelie-core\",result=\"hit\"}[10m])) / sum(rate(cache_gets_total{job=\"atelie-core\"}[10m]))"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: lt, params: [0.7]}
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        isPaused: false
+        labels:
+          severity: P3
+          team: atelie
+          service: atelie-core
+        annotations:
+          summary: "Hit ratio do cache abaixo de 70%"
+          description: "Hit ratio: {{ $values.B.Value | humanizePercentage }}. Pode sobrecarregar o Postgres nas rotas autenticadas."
+          dashboard: "/d/atelie-02"
+          runbook_url: "docs/alerting.md#caffeine-hit-ratio-baixo"
+      - uid: atelie-p3-carrinho-retries-anormais
+        title: "Aumento anormal de retries WATCH/MULTI/EXEC"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "sum(rate(atelie_cart_watch_retries_total[10m]))"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0.5]}
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        isPaused: false
+        labels:
+          severity: P3
+          team: atelie
+          service: redis
+        annotations:
+          summary: "Retries do carrinho Redis acima do normal"
+          description: "{{ $values.B.Value }} retries/s nos últimos 10m (contenção no carrinho)."
+          dashboard: "/d/atelie-06"
+          runbook_url: "docs/alerting.md#carrinho-retries-anormais"

@@ -1,0 +1,138 @@
+# Testes das recording rules de SLO (promtool test rules). Dados 100% sintéticos.
+# Caminho relativo ao arquivo de teste: ../rules/...
+rule_files:
+  - ../rules/slo-recording.yml
+
+evaluation_interval: 1m
+
+tests:
+  # --- Razão de erro: 1000 req em 5m com 5 erros (5xx) => 0.005 ---
+  - interval: 1m
+    input_series:
+      # checkout: 199 ok + 1 erro por minuto = 0.5% de erro
+      - series: 'http_server_requests_seconds_count{job="atelie-core", uri="/api/orders/checkouts", method="POST", status="201"}'
+        values: '0+199x80'
+      - series: 'http_server_requests_seconds_count{job="atelie-core", uri="/api/orders/checkouts", method="POST", status="500"}'
+        values: '0+1x80'
+      # 4xx não conta como erro; gera tráfego mas não altera a razão do checkout
+      # (entra no total, então usamos apenas 0 aqui para manter 0.005 exato)
+      # vitrine: só GET conta; POST em /api/products é ignorado
+      - series: 'http_server_requests_seconds_count{job="atelie-core", uri="/api/products/{productId}", method="GET", status="200"}'
+        values: '0+100x80'
+      - series: 'http_server_requests_seconds_count{job="atelie-core", uri="/api/products/{productId}", method="POST", status="500"}'
+        values: '0+50x80'
+      # série GET 5xx de vitrine parada em 0 (existe, mas sem erros) => razão 0, não ausente
+      - series: 'http_server_requests_seconds_count{job="atelie-core", uri="/api/products/{productId}", method="GET", status="500"}'
+        values: '0+0x80'
+      # job fora do seletor é ignorado
+      - series: 'http_server_requests_seconds_count{job="outro-servico", uri="/api/orders/checkouts", method="POST", status="500"}'
+        values: '0+999x80'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate5m{slo="checkout"}
+        eval_time: 70m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate5m{slo="checkout"}'
+            value: 0.005
+      - expr: slo:sli_error:ratio_rate30m{slo="checkout"}
+        eval_time: 70m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate30m{slo="checkout"}'
+            value: 0.005
+      - expr: slo:sli_error:ratio_rate1h{slo="checkout"}
+        eval_time: 70m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1h{slo="checkout"}'
+            value: 0.005
+      # taxas absolutas: 200 req/min = 3.3333 req/s; 1 erro/min = 0.016667 err/s
+      # round() evita falso negativo por ponto flutuante (promtool compara exato)
+      - expr: round(slo:sli_requests:rate5m{slo="checkout"}, 0.0001)
+        eval_time: 70m
+        exp_samples:
+          - labels: '{slo="checkout"}'
+            value: 3.3333
+      - expr: round(slo:sli_errors:rate5m{slo="checkout"}, 0.0001)
+        eval_time: 70m
+        exp_samples:
+          - labels: '{slo="checkout"}'
+            value: 0.0167
+      # vitrine: o POST 500 não entra (só GET) => zero erro
+      - expr: slo:sli_error:ratio_rate5m{slo="vitrine"}
+        eval_time: 70m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate5m{slo="vitrine"}'
+            value: 0
+      # objetivos constantes
+      - expr: slo:objective:ratio
+        eval_time: 1m
+        exp_samples:
+          - labels: 'slo:objective:ratio{slo="vitrine"}'
+            value: 0.999
+          - labels: 'slo:objective:ratio{slo="checkout"}'
+            value: 0.995
+          - labels: 'slo:objective:ratio{slo="webhooks"}'
+            value: 0.999
+          - labels: 'slo:objective:ratio{slo="outbox"}'
+            value: 0.999
+          - labels: 'slo:objective:ratio{slo="carrinho"}'
+            value: 0.999
+
+  # --- Janelas longas (6h, 1d, 3d) e error budget ---
+  # vitrine: 1999 ok + 1 erro por minuto => 0.0005 em qualquer janela.
+  # Objetivo 99.9% => erro permitido 0.001 => budget = 1 - 0.0005/0.001 = 0.5
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="atelie-core", uri="/api/stores/{storeId}", method="GET", status="200"}'
+        values: '0+1999x4400'
+      - series: 'http_server_requests_seconds_count{job="atelie-core", uri="/api/stores/{storeId}", method="GET", status="503"}'
+        values: '0+1x4400'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate6h{slo="vitrine"}
+        eval_time: 4350m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate6h{slo="vitrine"}'
+            value: 0.0005
+      - expr: slo:sli_error:ratio_rate1d{slo="vitrine"}
+        eval_time: 4350m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate1d{slo="vitrine"}'
+            value: 0.0005
+      - expr: slo:sli_error:ratio_rate3d{slo="vitrine"}
+        eval_time: 4350m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate3d{slo="vitrine"}'
+            value: 0.0005
+      - expr: round(slo:error_budget:remaining{slo="vitrine"}, 0.0001)
+        eval_time: 4350m
+        exp_samples:
+          - labels: '{slo="vitrine"}'
+            value: 0.5
+
+  # --- Budget esgotado/negativo: 1% de erro contra objetivo 99.9% => 1 - 10 = -9 ---
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="atelie-core", uri="/api/carts/items", method="PUT", status="200"}'
+        values: '0+99x4400'
+      - series: 'http_server_requests_seconds_count{job="atelie-core", uri="/api/carts/items", method="PUT", status="500"}'
+        values: '0+1x4400'
+    promql_expr_test:
+      - expr: round(slo:error_budget:remaining{slo="carrinho"}, 0.0001)
+        eval_time: 4350m
+        exp_samples:
+          - labels: '{slo="carrinho"}'
+            value: -9
+
+  # --- Outbox: erro = DEAD / (success + dead); retry fora do total ---
+  - interval: 1m
+    input_series:
+      - series: 'atelie_outbox_processed_total{job="atelie-core", event_type="STORE_CREATED", outcome="success"}'
+        values: '0+998x20'
+      - series: 'atelie_outbox_processed_total{job="atelie-core", event_type="STORE_CREATED", outcome="dead"}'
+        values: '0+2x20'
+      - series: 'atelie_outbox_processed_total{job="atelie-core", event_type="STORE_CREATED", outcome="retry"}'
+        values: '0+500x20'
+    promql_expr_test:
+      - expr: slo:sli_error:ratio_rate5m{slo="outbox"}
+        eval_time: 15m
+        exp_samples:
+          - labels: 'slo:sli_error:ratio_rate5m{slo="outbox"}'
+            value: 0.002

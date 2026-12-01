@@ -1,0 +1,217 @@
+# Recording rules de SLI / SLO / Error Budget (plano §6.4; spec §6.3, §8.5).
+# Fonte primária: Micrometer (/actuator/prometheus) -> http_server_requests_seconds_count.
+# Erro HTTP = status 5xx. 4xx NÃO consome budget (erro do cliente, não do serviço).
+# Tudo num único grupo: as regras de um grupo rodam em ordem, então ratio/budget
+# enxergam as séries gravadas no mesmo ciclo de avaliação.
+# Sem tráfego a razão fica ausente (divisão 0/0): "sem dados" != "100% de erro".
+groups:
+  - name: slo-recording
+    interval: 30s
+    rules:
+
+      # ===== vitrine (objetivo 99.9%) =====
+      # CONFIRMAR ROTA: vitrine pública = GET em /api/products/**, /api/stores/** (plano §6.4). "catalog" não existe no plano; mantido por contrato.
+      - record: slo:sli_requests:rate5m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*"}[5m]))
+        labels:
+          slo: vitrine
+      - record: slo:sli_errors:rate5m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*", status=~"5.."}[5m]))
+        labels:
+          slo: vitrine
+      - record: slo:sli_error:ratio_rate5m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*", status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*"}[5m]))
+        labels:
+          slo: vitrine
+      - record: slo:sli_error:ratio_rate30m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*", status=~"5.."}[30m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*"}[30m]))
+        labels:
+          slo: vitrine
+      - record: slo:sli_error:ratio_rate1h
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*", status=~"5.."}[1h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*"}[1h]))
+        labels:
+          slo: vitrine
+      - record: slo:sli_error:ratio_rate6h
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*", status=~"5.."}[6h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*"}[6h]))
+        labels:
+          slo: vitrine
+      - record: slo:sli_error:ratio_rate1d
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*", status=~"5.."}[1d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*"}[1d]))
+        labels:
+          slo: vitrine
+      - record: slo:sli_error:ratio_rate3d
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*", status=~"5.."}[3d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*"}[3d]))
+        labels:
+          slo: vitrine
+
+      # ===== checkout (objetivo 99.5%) =====
+      # Checkout/criação PIX: POST /api/orders/checkouts (plano §6.4); inclui /quotes e /cancel por prefixo. # CONFIRMAR ROTA
+      - record: slo:sli_requests:rate5m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[5m]))
+        labels:
+          slo: checkout
+      - record: slo:sli_errors:rate5m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[5m]))
+        labels:
+          slo: checkout
+      - record: slo:sli_error:ratio_rate5m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[5m]))
+        labels:
+          slo: checkout
+      - record: slo:sli_error:ratio_rate30m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[30m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[30m]))
+        labels:
+          slo: checkout
+      - record: slo:sli_error:ratio_rate1h
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[1h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[1h]))
+        labels:
+          slo: checkout
+      - record: slo:sli_error:ratio_rate6h
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[6h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[6h]))
+        labels:
+          slo: checkout
+      - record: slo:sli_error:ratio_rate1d
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[1d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[1d]))
+        labels:
+          slo: checkout
+      - record: slo:sli_error:ratio_rate3d
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[3d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[3d]))
+        labels:
+          slo: checkout
+
+      # ===== webhooks (objetivo 99.9%) =====
+      # Webhooks financeiros: /api/orders/webhooks/abacatepay e /api/accounts/webhooks/abacatepay/withdrawals (plano §3.2). # CONFIRMAR ROTA
+      - record: slo:sli_requests:rate5m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[5m]))
+        labels:
+          slo: webhooks
+      - record: slo:sli_errors:rate5m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[5m]))
+        labels:
+          slo: webhooks
+      - record: slo:sli_error:ratio_rate5m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[5m]))
+        labels:
+          slo: webhooks
+      - record: slo:sli_error:ratio_rate30m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[30m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[30m]))
+        labels:
+          slo: webhooks
+      - record: slo:sli_error:ratio_rate1h
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[1h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[1h]))
+        labels:
+          slo: webhooks
+      - record: slo:sli_error:ratio_rate6h
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[6h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[6h]))
+        labels:
+          slo: webhooks
+      - record: slo:sli_error:ratio_rate1d
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[1d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[1d]))
+        labels:
+          slo: webhooks
+      - record: slo:sli_error:ratio_rate3d
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[3d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[3d]))
+        labels:
+          slo: webhooks
+
+      # ===== carrinho (objetivo 99.9%) =====
+      # Carrinho: CartController em /api/carts (plural no plano §3.2); o regex /api/cart.* cobre ambos. # CONFIRMAR ROTA
+      - record: slo:sli_requests:rate5m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[5m]))
+        labels:
+          slo: carrinho
+      - record: slo:sli_errors:rate5m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[5m]))
+        labels:
+          slo: carrinho
+      - record: slo:sli_error:ratio_rate5m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[5m]))
+        labels:
+          slo: carrinho
+      - record: slo:sli_error:ratio_rate30m
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[30m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[30m]))
+        labels:
+          slo: carrinho
+      - record: slo:sli_error:ratio_rate1h
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[1h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[1h]))
+        labels:
+          slo: carrinho
+      - record: slo:sli_error:ratio_rate6h
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[6h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[6h]))
+        labels:
+          slo: carrinho
+      - record: slo:sli_error:ratio_rate1d
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[1d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[1d]))
+        labels:
+          slo: carrinho
+      - record: slo:sli_error:ratio_rate3d
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[3d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[3d]))
+        labels:
+          slo: carrinho
+
+      # ===== outbox (objetivo 99.9%) =====
+      # Decisão: usa a métrica da aplicação atelie.outbox.processed (Counter, plano §7.2,
+      # vira atelie_outbox_processed_total{outcome}) e não atelie_outbox_events do postgres-exporter:
+      # o contador mede PROCESSAMENTO (taxa) e é imune ao intervalo de scrape/consulta do exporter,
+      # que só dá snapshot de backlog. Erro = outcome="dead"; total = success + dead
+      # ("retry" fica fora: ainda não é desfecho final). # CONFIRMAR NOME DA MÉTRICA
+      - record: slo:sli_requests:rate5m
+        expr: sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[5m]))
+        labels:
+          slo: outbox
+      - record: slo:sli_errors:rate5m
+        expr: sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[5m]))
+        labels:
+          slo: outbox
+      - record: slo:sli_error:ratio_rate5m
+        expr: sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[5m])) / sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[5m]))
+        labels:
+          slo: outbox
+      - record: slo:sli_error:ratio_rate30m
+        expr: sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[30m])) / sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[30m]))
+        labels:
+          slo: outbox
+      - record: slo:sli_error:ratio_rate1h
+        expr: sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[1h])) / sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[1h]))
+        labels:
+          slo: outbox
+      - record: slo:sli_error:ratio_rate6h
+        expr: sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[6h])) / sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[6h]))
+        labels:
+          slo: outbox
+      - record: slo:sli_error:ratio_rate1d
+        expr: sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[1d])) / sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[1d]))
+        labels:
+          slo: outbox
+      - record: slo:sli_error:ratio_rate3d
+        expr: sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[3d])) / sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[3d]))
+        labels:
+          slo: outbox
+
+      # ===== objetivos (constantes) e error budget =====
+      - record: slo:objective:ratio
+        expr: vector(0.999)
+        labels:
+          slo: vitrine
+      - record: slo:objective:ratio
+        expr: vector(0.995)
+        labels:
+          slo: checkout
+      - record: slo:objective:ratio
+        expr: vector(0.999)
+        labels:
+          slo: webhooks
+      - record: slo:objective:ratio
+        expr: vector(0.999)
+        labels:
+          slo: outbox
+      - record: slo:objective:ratio
+        expr: vector(0.999)
+        labels:
+          slo: carrinho
+      # Budget remanescente = 1 - (taxa de erro observada / taxa de erro permitida).
+      # Simplificação: o ideal seria janela de 30d; usamos 3d (ratio_rate3d) como aproximação porque
+      # o retention dev é 7d e uma janela 30d exigiria dados que o Prometheus não guarda.
+      # 1 = budget intacto; 0 = esgotado; negativo = SLO violado na janela.
+      - record: slo:error_budget:remaining
+        expr: 1 - (slo:sli_error:ratio_rate3d / on(slo) group_left() (1 - slo:objective:ratio))

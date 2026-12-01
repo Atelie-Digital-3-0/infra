@@ -1,0 +1,46 @@
+# Política de notificação e contact point padrão (Grafana Unified Alerting, plano §6.4).
+apiVersion: 1
+
+# Contact point INÓCUO: webhook para http://127.0.0.1:9/ (porta "discard", conexão recusada dentro do
+# container; nada sai do host). Existe só para o provisioning carregar sem segredos.
+# Para canais reais: copie contact-points.yaml.example para contact-points.yaml (ver docs/alerting.md)
+# e troque o receiver da política abaixo / use o mesmo nome "atelie-default" no arquivo copiado
+# (remova este bloco para evitar nome duplicado).
+contactPoints:
+  - orgId: 1
+    name: atelie-default
+    receivers:
+      - uid: atelie-default-noop
+        type: webhook
+        settings:
+          url: "http://127.0.0.1:9/"
+          httpMethod: POST
+        disableResolveMessage: true
+
+policies:
+  - orgId: 1
+    receiver: atelie-default
+    group_by: [alertname, severity]
+    # Padrão para alertas sem severidade reconhecida: comportamento P3.
+    group_wait: 5m
+    group_interval: 5m
+    repeat_interval: 24h
+    routes:
+      - receiver: atelie-default
+        object_matchers:
+          - ["severity", "=", "P1"]
+        group_wait: 10s
+        group_interval: 1m
+        repeat_interval: 1h
+      - receiver: atelie-default
+        object_matchers:
+          - ["severity", "=", "P2"]
+        group_wait: 1m
+        group_interval: 5m
+        repeat_interval: 4h
+      - receiver: atelie-default
+        object_matchers:
+          - ["severity", "=", "P3"]
+        group_wait: 5m
+        group_interval: 10m
+        repeat_interval: 24h

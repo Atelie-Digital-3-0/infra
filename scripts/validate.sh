@@ -114,14 +114,18 @@ check_prometheus() {
       log_ok "prometheus check config"
     else log_fail "prometheus check config: $(echo "$out" | tail -8)"; fi
   else log_skip "prometheus check config (prometheus.yml ausente)"; fi
+  # O glob expande no host: mapeia cada arquivo para o caminho dentro do container.
+  local f rule_files=() test_files=()
+  for f in config/prometheus/rules/*.yml; do [ -f "$f" ] && rule_files+=("/etc/prometheus/${f#config/prometheus/}"); done
+  for f in config/prometheus/tests/*.yml; do [ -f "$f" ] && test_files+=("/etc/prometheus/${f#config/prometheus/}"); done
   if has_files config/prometheus/rules/*.yml; then
-    if out="$("${run[@]}" check rules /etc/prometheus/rules/*.yml 2>&1)"; then
+    if out="$("${run[@]}" check rules "${rule_files[@]}" 2>&1)"; then
       log_ok "prometheus check rules"
     else log_fail "prometheus check rules: $(echo "$out" | tail -8)"; fi
   else log_skip "prometheus check rules (sem rules/*.yml)"; fi
   if has_files config/prometheus/tests/*.yml; then
     # Os testes referenciam as rules por caminho relativo ao próprio arquivo.
-    if out="$("${run[@]}" test rules /etc/prometheus/tests/*.yml 2>&1)"; then
+    if out="$("${run[@]}" test rules "${test_files[@]}" 2>&1)"; then
       log_ok "prometheus test rules"
     else log_fail "prometheus test rules: $(echo "$out" | tail -8)"; fi
   else log_skip "prometheus test rules (sem tests/*.yml)"; fi

@@ -65,8 +65,12 @@ check_compose() {
        [[ "$args" == *compose.prod-lite.yaml* && ! -f compose.prod-lite.yaml ]]; then
       log_skip "compose [$label] (override ausente)"; continue
     fi
+    # Em prod o compose exige GRAFANA_OIDC_CLIENT_SECRET (${VAR:?}); aqui só validamos a sintaxe,
+    # então usamos um valor fictício apenas nesses casos.
+    local extra_env=(OBS_VALIDATE=1)
+    [[ "$args" == *compose.prod* ]] && extra_env=(GRAFANA_OIDC_CLIENT_SECRET=dummy-ci-secret)
     # shellcheck disable=SC2086 # $args é lista de flags separadas por espaço, de propósito
-    if out="$(docker compose $args config -q 2>&1)"; then
+    if out="$(env "${extra_env[@]}" docker compose $args config -q 2>&1)"; then
       log_ok "compose [$label]"
     else
       log_fail "compose [$label]: $out"; ok=0

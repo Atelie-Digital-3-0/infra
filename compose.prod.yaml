@@ -1,0 +1,221 @@
+# Override de produção (plano §6.1, §6.3, §7.2).
+# Uso: docker compose -f compose.yaml -f compose.prod.yaml --profile full up -d
+#
+# Requer Docker Compose >= 2.24 (tags YAML `!reset` e `!override`).
+# O proxy reverso HTTPS público fica FORA deste repositório; ele deve apontar para
+# 127.0.0.1:3000 (Grafana) e 127.0.0.1:12347 (Faro). Ver docs/security.md.
+# Defaults de prod usam ${VAR:-valor-prod}: ainda dá para ajustar via .env, mas
+# NÃO defina no .env de prod os valores de dev (OBS_ENV=dev, OTELCOL_CONFIG etc.;
+# no .env.example eles vêm comentados justamente por isso).
+
+x-prod-logging: &prod-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+services:
+  otel-collector:
+    restart: always
+    logging: *prod-logging
+    mem_limit: 512m
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "1.0"
+        reservations:
+          memory: 256M
+          cpus: "0.25"
+    # Sem publicação no host: acesso apenas pela rede interna do compose.
+    ports: !reset []
+    environment:
+      OBS_ENV: prod
+      OTELCOL_MEMORY_LIMIT_MIB: ${OTELCOL_MEMORY_LIMIT_MIB:-400}
+    volumes:
+      # Mesmo destino do compose.yaml: substitui o mount; em prod usa o config prod por padrão.
+      - ./config/otel-collector/${OTELCOL_CONFIG:-otel-collector.prod.yaml}:/etc/otelcol-contrib/config.yaml:ro
+
+  prometheus:
+    restart: always
+    logging: *prod-logging
+    mem_limit: 1024m
+    deploy:
+      resources:
+        limits:
+          memory: 1024M
+          cpus: "1.0"
+        reservations:
+          memory: 512M
+          cpus: "0.25"
+    # Sem publicação no host: acesso apenas pela rede interna do compose.
+    ports: !reset []
+    # `command` é lista e seria substituída por inteiro; repetimos todas as flags do compose.yaml.
+    command: !override
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-90d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-20GB}
+      - --web.enable-remote-write-receiver
+      - --web.enable-lifecycle
+      - --enable-feature=exemplar-storage
+      - --enable-feature=native-histograms
+
+  loki:
+    restart: always
+    logging: *prod-logging
+    mem_limit: 768m
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+          cpus: "1.0"
+        reservations:
+          memory: 384M
+          cpus: "0.25"
+    # Sem publicação no host: acesso apenas pela rede interna do compose.
+    ports: !reset []
+    environment:
+      LOKI_RETENTION_PERIOD: ${LOKI_RETENTION_PERIOD:-720h}
+
+  tempo:
+    restart: always
+    logging: *prod-logging
+    mem_limit: 768m
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+          cpus: "1.0"
+        reservations:
+          memory: 384M
+          cpus: "0.25"
+    # Sem publicação no host: acesso apenas pela rede interna do compose.
+    ports: !reset []
+    environment:
+      TEMPO_BLOCK_RETENTION: ${TEMPO_BLOCK_RETENTION:-720h}
+
+  pyroscope:
+    restart: always
+    logging: *prod-logging
+    mem_limit: 512m
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.5"
+        reservations:
+          memory: 256M
+          cpus: "0.1"
+    # Sem publicação no host: acesso apenas pela rede interna do compose.
+    ports: !reset []
+    environment:
+      PYROSCOPE_RETENTION_PERIOD: ${PYROSCOPE_RETENTION_PERIOD:-720h}
+
+  grafana:
+    restart: always
+    logging: *prod-logging
+    mem_limit: 512m
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.5"
+        reservations:
+          memory: 256M
+          cpus: "0.1"
+    environment:
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: ${GRAFANA_DISABLE_LOGIN_FORM:-true}
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_SERVER_ENFORCE_DOMAIN: "true"
+      # OIDC obrigatório em prod: falha cedo se o secret do client não estiver definido.
+      GRAFANA_OIDC_ENABLED: "true"
+      GRAFANA_OIDC_CLIENT_SECRET: ${GRAFANA_OIDC_CLIENT_SECRET:?defina o secret do client OIDC}
+    # Apenas loopback, para o proxy reverso local.
+    ports: !override
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+
+  alloy:
+    restart: always
+    logging: *prod-logging
+    mem_limit: 384m
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+          cpus: "0.5"
+        reservations:
+          memory: 192M
+          cpus: "0.1"
+    # Mantém só o receptor Faro (RUM) em loopback; a UI (12345) deixa de ser publicada.
+    ports: !override
+      - "127.0.0.1:12347:12347"
+
+  blackbox-exporter:
+    restart: always
+    logging: *prod-logging
+    mem_limit: 64m
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+          cpus: "0.1"
+        reservations:
+          memory: 32M
+          cpus: "0.05"
+    # Sem publicação no host: acesso apenas pela rede interna do compose.
+    ports: !reset []
+
+  cadvisor:
+    restart: always
+    logging: *prod-logging
+    mem_limit: 128m
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "0.2"
+        reservations:
+          memory: 64M
+          cpus: "0.05"
+
+  node-exporter:
+    restart: always
+    logging: *prod-logging
+    mem_limit: 64m
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+          cpus: "0.1"
+        reservations:
+          memory: 32M
+          cpus: "0.05"
+
+  postgres-exporter:
+    restart: always
+    logging: *prod-logging
+    mem_limit: 64m
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+          cpus: "0.1"
+        reservations:
+          memory: 32M
+          cpus: "0.05"
+
+  redis-exporter:
+    restart: always
+    logging: *prod-logging
+    mem_limit: 64m
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+          cpus: "0.1"
+        reservations:
+          memory: 32M
+          cpus: "0.05"
+

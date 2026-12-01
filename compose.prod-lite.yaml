@@ -1,0 +1,90 @@
+# Override "prod-lite" para ambientes limitados (Raspberry Pi / VPS pequena) - plano 7.3, spec 8.5.
+# Uso: docker compose -f compose.yaml -f compose.prod-lite.yaml up -d
+#      (opcional, traces: adicionar --profile tracing para subir o Tempo)
+# NAO combinar com compose.prod.yaml. Requer Docker Compose >= 2.24 (!reset/!override).
+#
+# Sobem apenas: prometheus, grafana, loki, otel-collector, cadvisor.
+# Pyroscope, alloy, blackbox, node-exporter e postgres/redis exporters mantem seus
+# perfis e nunca sobem sem --profile.
+# RAM estimada (limites): prometheus 384M + grafana 256M + loki 256M +
+# collector 192M + cadvisor 128M = ~1.2 GB (~1.5 GB com Tempo opcional + overhead).
+# Dashboards relevantes: 01, 02, 04, 08, 09.
+#
+# Tempo opcional (decisao da revisao S9: sem config extra do collector): sem
+# --profile tracing o exporter otlp/tempo enfileira os traces (fila em memoria,
+# capacidade 1000 lotes, limitada pelo memory_limiter) e tenta de novo por ate ~5 min
+# (retry_on_failure padrao); depois descarta. Logs (Loki) e metricas (Prometheus)
+# nao sao afetados. O collector loga avisos "failed to connect to tempo:4317".
+# Verificado: subir o Tempo depois entrega os traces ainda na fila.
+#
+# Seguranca: so o Grafana publica porta (127.0.0.1); acesso anonimo desligado;
+# basic auth forte ligado (defina GRAFANA_ADMIN_PASSWORD forte; nunca "change-me").
+
+services:
+  prometheus:
+    ports: !reset []
+    # `command` é lista e é substituída por inteiro: repetimos todas as flags do compose.yaml
+    # (lifecycle para /-/reload do file_sd; exemplars e native histograms dos apps).
+    command: !override
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-15d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-5GB}
+      - --web.enable-remote-write-receiver
+      - --web.enable-lifecycle
+      - --enable-feature=exemplar-storage
+      - --enable-feature=native-histograms
+    mem_limit: 384m
+    restart: always
+
+  grafana:
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_BASIC_ENABLED: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "false"
+    # Tempo e opcional (profile tracing): nao pode ser dependencia obrigatoria.
+    depends_on: !override
+      prometheus:
+        condition: service_started
+      loki:
+        condition: service_started
+    ports: !override
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    mem_limit: 256m
+    restart: always
+
+  loki:
+    ports: !reset []
+    environment:
+      LOKI_RETENTION_PERIOD: ${LOKI_RETENTION_PERIOD:-168h}
+    mem_limit: 256m
+    restart: always
+
+  otel-collector:
+    ports: !reset []
+    environment:
+      # Sem isto o default do compose.yaml (dev) marcaria a telemetria de produção como dev.
+      OBS_ENV: ${OBS_ENV:-prod}
+      OTELCOL_MEMORY_LIMIT_MIB: ${OTELCOL_MEMORY_LIMIT_MIB:-150}
+      OTELCOL_CONFIG: ${OTELCOL_CONFIG:-otel-collector.prod.yaml}
+    volumes: !override
+      - ./config/otel-collector/${OTELCOL_CONFIG:-otel-collector.prod.yaml}:/etc/otelcol-contrib/config.yaml:ro
+    # Tempo e opcional: nao bloquear o start do collector.
+    depends_on: !override
+      loki:
+        condition: service_started
+      prometheus:
+        condition: service_started
+    mem_limit: 192m
+    restart: always
+
+  tempo:
+    ports: !reset []
+    profiles: ["tracing"]
+    mem_limit: 384m
+    restart: always
+
+  cadvisor:
+    profiles: !reset []
+    mem_limit: 128m
+    restart: always

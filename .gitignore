@@ -10,6 +10,9 @@ load-tests/results/*
 config/prometheus/targets/*.yml
 !config/prometheus/targets/*.yml.example
 
+# Backups gerados por scripts/backup-configs.sh
+backups/
+
 # Estado do executor de batch
 .claude/batch-runs/
 

@@ -1,0 +1,5 @@
+# Copie para config/prometheus/targets/blackbox-health.yml (readiness via Blackbox).
+- targets: ["http://atelie-logs:8081/actuator/health/readiness"]
+  labels:
+    service_name: atelie-logs
+    env: dev

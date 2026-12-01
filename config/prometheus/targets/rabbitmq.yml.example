@@ -1,0 +1,5 @@
+# Copie para targets/rabbitmq.yml para ativar (o Prometheus recarrega em até 30s).
+# - targets: ["rabbitmq:15692"]
+#   labels:
+#     service_name: rabbitmq
+#     env: dev

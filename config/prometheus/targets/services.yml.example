@@ -1,0 +1,6 @@
+# Copie para targets/services.yml para ativar (o Prometheus recarrega em até 30s).
+# - targets: ["meu-servico:8080"]
+#   labels:
+#     service_name: meu-servico
+#     env: dev
+#     __metrics_path__: /metrics   # caminho das métricas deste serviço

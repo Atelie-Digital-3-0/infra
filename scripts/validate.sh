@@ -139,12 +139,13 @@ check_loki() {
 }
 
 # smoke_boot <item> <imagem> <dir_config> <montagem_container> <args...>
-# Fallback quando não há flag de verificação: sobe o container por 10s, sem rede
-# (--network none: isolado e sem portas publicadas) e checa que continua rodando.
+# Fallback quando não há flag de verificação: sobe o container por 10s na bridge
+# padrão, sem portas publicadas, e checa que continua rodando. Não usa
+# --network none: o ring do Pyroscope exige uma interface (eth0) com IP.
 smoke_boot() {
   local item="$1" image="$2" dir="$3" mnt="$4"; shift 4
   local name="obs-validate-$item-$$" running
-  docker run -d --name "$name" --network none -v "$dir:$mnt:ro" "$image" "$@" >/dev/null 2>&1 || {
+  docker run -d --name "$name" -v "$dir:$mnt:ro" "$image" "$@" >/dev/null 2>&1 || {
     log_fail "$item (container não iniciou)"; return 0; }
   sleep 10
   running="$(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null || echo false)"
@@ -158,24 +159,24 @@ smoke_boot() {
 
 # ---------- 5. tempo ----------
 check_tempo() {
-  [ -f config/tempo/tempo.yaml ] || { log_skip "tempo (config/tempo/tempo.yaml ausente)"; return 0; }
+  [ -f config/tempo/tempo-config.yaml ] || { log_skip "tempo (config/tempo/tempo-config.yaml ausente)"; return 0; }
   need_docker tempo || return 0
   need_img tempo tempo || return 0
   local mount=(-v "$ROOT/config/tempo:/etc/tempo:ro")
   # Prefere -config.verify se a versão suportar; senão cai no smoke boot.
   if docker run --rm "$IMAGE" -help 2>&1 | grep -q -- '-config.verify'; then
-    if out="$(docker run --rm "${mount[@]}" "$IMAGE" -config.file=/etc/tempo/tempo.yaml \
-              -config.expand-env=true -config.verify 2>&1)"; then
+    if out="$(docker run --rm "${mount[@]}" "$IMAGE" -config.file=/etc/tempo/tempo-config.yaml \
+              -config.expand-env=true -config.verify=true 2>&1)"; then
       log_ok "tempo -config.verify"
     else log_fail "tempo -config.verify: $(echo "$out" | tail -8)"; fi
   else
-    smoke_boot tempo "$IMAGE" "$ROOT/config/tempo" /etc/tempo -config.file=/etc/tempo/tempo.yaml -config.expand-env=true
+    smoke_boot tempo "$IMAGE" "$ROOT/config/tempo" /etc/tempo -config.file=/etc/tempo/tempo-config.yaml -config.expand-env=true
   fi
 }
 
 # ---------- 6. pyroscope ----------
 check_pyroscope() {
-  [ -f config/pyroscope/pyroscope.yaml ] || { log_skip "pyroscope (config/pyroscope/pyroscope.yaml ausente)"; return 0; }
+  [ -f config/pyroscope/pyroscope-config.yaml ] || { log_skip "pyroscope (config/pyroscope/pyroscope-config.yaml ausente)"; return 0; }
   need_docker pyroscope || return 0
   need_img pyroscope pyroscope || return 0
   local help flag=""
@@ -184,11 +185,11 @@ check_pyroscope() {
   elif grep -q -- '-verify-config' <<<"$help"; then flag="-verify-config"; fi
   if [ -n "$flag" ]; then
     if out="$(docker run --rm -v "$ROOT/config/pyroscope:/etc/pyroscope:ro" "$IMAGE" \
-              -config.file=/etc/pyroscope/pyroscope.yaml -config.expand-env=true "$flag" 2>&1)"; then
+              -config.file=/etc/pyroscope/pyroscope-config.yaml -config.expand-env=true "$flag" 2>&1)"; then
       log_ok "pyroscope $flag"
     else log_fail "pyroscope $flag: $(echo "$out" | tail -8)"; fi
   else
-    smoke_boot pyroscope "$IMAGE" "$ROOT/config/pyroscope" /etc/pyroscope -config.file=/etc/pyroscope/pyroscope.yaml -config.expand-env=true
+    smoke_boot pyroscope "$IMAGE" "$ROOT/config/pyroscope" /etc/pyroscope -config.file=/etc/pyroscope/pyroscope-config.yaml -config.expand-env=true
   fi
 }
 

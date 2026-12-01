@@ -1,0 +1,5 @@
+# Copie para targets/keycloak.yml para ativar (o Prometheus recarrega em até 30s).
+# - targets: ["keycloak:9000"]
+#   labels:
+#     service_name: keycloak
+#     env: dev

@@ -1,0 +1,5 @@
+# Copie para targets/minio.yml para ativar (o Prometheus recarrega em até 30s).
+# - targets: ["minio:9000"]
+#   labels:
+#     service_name: minio
+#     env: dev

@@ -1,0 +1,194 @@
+# Prometheus v3.3.0 — configuração base da stack de observabilidade (Atelie Digital).
+# Spec §1, §7, §9; plano §3.2, §4.1, §7.3.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  # Prometheus não expande variáveis de ambiente neste arquivo; por isso NÃO há label
+  # "environment" aqui (opção mais simples). O ambiente é distinguido pela stack/datasource
+  # e, se necessário, compose.prod.yaml pode montar outro arquivo ou usar relabel por job.
+  external_labels:
+    cluster: atelie
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+# Proteção de cardinalidade (spec §6.2): metric_relabel_configs com labeldrop de labels
+# proibidos; âncora definida no primeiro job e reutilizada (*cardinality_guard) nos demais.
+
+scrape_configs:
+  - job_name: self
+    static_configs:
+      - targets: ["localhost:9090"]
+    metric_relabel_configs: &cardinality_guard
+      - action: labeldrop
+        regex: (user_id|actor_id|keycloak_id|account_id|store_id|product_id|checkout_id|order_id|payment_id|webhook_event_id|cpf|email|ip)
+
+  - job_name: otel-collector
+    static_configs:
+      - targets: ["otel-collector:8888"]
+    metric_relabel_configs: *cardinality_guard
+
+  - job_name: loki
+    static_configs:
+      - targets: ["loki:3100"]
+    metric_relabel_configs: *cardinality_guard
+
+  - job_name: tempo
+    static_configs:
+      - targets: ["tempo:3200"]
+    metric_relabel_configs: *cardinality_guard
+
+  - job_name: grafana
+    static_configs:
+      - targets: ["grafana:3000"]
+    metric_relabel_configs: *cardinality_guard
+
+  - job_name: pyroscope
+    static_configs:
+      - targets: ["pyroscope:4040"]
+    metric_relabel_configs: *cardinality_guard
+
+  - job_name: alloy
+    static_configs:
+      - targets: ["alloy:12345"]
+    metric_relabel_configs: *cardinality_guard
+
+  - job_name: cadvisor
+    static_configs:
+      - targets: ["cadvisor:8080"]
+    metric_relabel_configs: *cardinality_guard
+
+  - job_name: node-exporter
+    static_configs:
+      - targets: ["node-exporter:9100"]
+    metric_relabel_configs: *cardinality_guard
+
+  - job_name: postgres-exporter
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+    metric_relabel_configs: *cardinality_guard
+
+  - job_name: redis-exporter
+    static_configs:
+      - targets: ["redis-exporter:9121"]
+    metric_relabel_configs: *cardinality_guard
+
+  # Réplicas via DNS (registros A) — cada réplica vira uma instância distinta (spec §6.3, §8.5).
+  - job_name: atelie-core
+    metrics_path: /actuator/prometheus
+    dns_sd_configs:
+      - names: ["atelie-core"]
+        type: A
+        port: 8081
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [__meta_dns_name]
+        target_label: service_name
+        replacement: atelie-core
+      - source_labels: [__address__]
+        target_label: instance
+    metric_relabel_configs: *cardinality_guard
+
+  # Réplicas via DNS (registros A) — cada réplica vira uma instância distinta (spec §6.3, §8.5).
+  - job_name: atelie-worker
+    metrics_path: /actuator/prometheus
+    dns_sd_configs:
+      - names: ["atelie-worker"]
+        type: A
+        port: 8081
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [__meta_dns_name]
+        target_label: service_name
+        replacement: atelie-worker
+      - source_labels: [__address__]
+        target_label: instance
+    metric_relabel_configs: *cardinality_guard
+
+  # Alvos externos descobertos por arquivo (file_sd): arquivo ausente apenas gera log, não erro.
+  - job_name: rabbitmq
+    metrics_path: /metrics
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/rabbitmq.yml"]
+        refresh_interval: 30s
+    metric_relabel_configs: *cardinality_guard
+
+  # Métricas por fila (rabbitmq_queue_messages_ready/unacked) — spec §8.5.
+  - job_name: rabbitmq-detailed
+    metrics_path: /metrics/detailed
+    params:
+      family: [queue_coarse_metrics]
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/rabbitmq.yml"]
+        refresh_interval: 30s
+    metric_relabel_configs: *cardinality_guard
+
+  - job_name: keycloak
+    metrics_path: /metrics
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/keycloak.yml"]
+        refresh_interval: 30s
+    metric_relabel_configs: *cardinality_guard
+
+  - job_name: minio
+    metrics_path: /minio/v2/metrics/cluster
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/minio.yml"]
+        refresh_interval: 30s
+    metric_relabel_configs: *cardinality_guard
+
+  # Futuros microsserviços não-JVM: o arquivo de alvos define __metrics_path__ por label.
+  - job_name: services-generic
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/services.yml"]
+        refresh_interval: 30s
+    metric_relabel_configs: *cardinality_guard
+
+  - job_name: blackbox-http
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/blackbox-http.yml"]
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+    metric_relabel_configs: *cardinality_guard
+
+  - job_name: blackbox-health
+    metrics_path: /probe
+    params:
+      module: [http_health_up]
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/blackbox-health.yml"]
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+    metric_relabel_configs: *cardinality_guard
+
+  - job_name: blackbox-tls
+    metrics_path: /probe
+    params:
+      module: [tls_expiry]
+    file_sd_configs:
+      - files: ["/etc/prometheus/targets/blackbox-tls.yml"]
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+    metric_relabel_configs: *cardinality_guard

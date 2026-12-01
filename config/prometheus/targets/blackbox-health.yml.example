@@ -1,0 +1,5 @@
+# Copie para targets/blackbox-health.yml para ativar (o Prometheus recarrega em até 30s).
+# - targets: ["http://atelie-core:8081/actuator/health"]
+#   labels:
+#     service_name: atelie-core
+#     env: dev

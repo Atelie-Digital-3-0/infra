@@ -1,0 +1,26 @@
+# Pyroscope 1.13.0 single-binary (continuous profiling).
+# Aplicações enviam perfis para http://pyroscope:4040 com application name =
+# service.name canônico (spec §2/§3), para correlacionar com traces/métricas.
+# Carregado com -config.expand-env=true (variáveis ${VAR:-default}).
+
+server:
+  http_listen_port: 4040
+
+storage:
+  backend: filesystem
+  filesystem:
+    dir: /data
+
+# Self-profiling desabilitado: economiza CPU/memória e evita ruído de perfis do
+# próprio Pyroscope no ambiente enxuto.
+self_profiling:
+  disable_push: true
+
+limits:
+  # Retenção por ambiente (dev 72h; prod via .env).
+  compactor_blocks_retention_period: ${PYROSCOPE_RETENTION_PERIOD:-72h}
+  ingestion_rate_mb: 4
+  max_label_names_per_series: 30
+
+analytics:
+  reporting_enabled: false

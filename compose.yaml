@@ -1,0 +1,328 @@
+name: atelie-observability
+
+# Logging com rotação para os containers não encherem o disco.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+# Rede comum e política de restart compartilhadas por todos os serviços.
+x-common: &common
+  restart: unless-stopped
+  logging: *default-logging
+  networks:
+    - atelie-observability-net
+
+networks:
+  atelie-observability-net:
+    name: atelie-observability-net # nome fixo, sem prefixo de projeto: outros repositórios entram como external
+    driver: bridge
+
+volumes:
+  prometheus-data:
+  loki-data:
+  tempo-data:
+  pyroscope-data:
+  grafana-data:
+  alloy-data:
+
+services:
+  # ---------------------------------------------------------------- core
+  otel-collector:
+    <<: *common
+    image: otel/opentelemetry-collector-contrib:0.123.0
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    environment:
+      OTELCOL_MEMORY_LIMIT_MIB: ${OTELCOL_MEMORY_LIMIT_MIB:-200}
+      OBS_ENV: ${OBS_ENV:-dev}
+    volumes:
+      - ./config/otel-collector/${OTELCOL_CONFIG:-otel-collector.dev.yaml}:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "${OBS_BIND_ADDR:-127.0.0.1}:4317:4317"
+      - "${OBS_BIND_ADDR:-127.0.0.1}:4318:4318"
+    # 8888 (métricas internas) e 13133 (health) ficam só na rede interna.
+    expose:
+      - "8888"
+      - "13133"
+    # Sem healthcheck: imagem sem shell/wget/curl.
+    depends_on:
+      loki:
+        condition: service_started
+      tempo:
+        condition: service_started
+      prometheus:
+        condition: service_started
+    labels:
+      com.atelie.observability.component: otel-collector
+
+  prometheus:
+    <<: *common
+    image: prom/prometheus:v3.3.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-7d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-5GB}
+      - --web.enable-remote-write-receiver
+      - --web.enable-lifecycle
+      - --enable-feature=exemplar-storage
+      - --enable-feature=native-histograms
+    volumes:
+      - ./config/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "${OBS_BIND_ADDR:-127.0.0.1}:9090:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/healthy"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    labels:
+      com.atelie.observability.component: prometheus
+
+  loki:
+    <<: *common
+    image: grafana/loki:3.5.0
+    command: ["-config.file=/etc/loki/loki-config.yaml", "-config.expand-env=true"]
+    environment:
+      LOKI_RETENTION_PERIOD: ${LOKI_RETENTION_PERIOD:-72h}
+    volumes:
+      - ./config/loki/loki-config.yaml:/etc/loki/loki-config.yaml:ro
+      - loki-data:/loki
+    ports:
+      - "${OBS_BIND_ADDR:-127.0.0.1}:3100:3100"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3100/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    labels:
+      com.atelie.observability.component: loki
+
+  tempo:
+    <<: *common
+    image: grafana/tempo:2.7.2
+    command: ["-config.file=/etc/tempo/tempo-config.yaml", "-config.expand-env=true"]
+    environment:
+      TEMPO_BLOCK_RETENTION: ${TEMPO_BLOCK_RETENTION:-72h}
+    volumes:
+      - ./config/tempo/tempo-config.yaml:/etc/tempo/tempo-config.yaml:ro
+      - tempo-data:/var/tempo
+    ports:
+      # Só HTTP. A porta OTLP interna (4317) NUNCA é publicada no host.
+      - "${OBS_BIND_ADDR:-127.0.0.1}:3200:3200"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3200/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    labels:
+      com.atelie.observability.component: tempo
+
+  grafana:
+    <<: *common
+    image: grafana/grafana:12.0.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me}
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3000}
+      # Repassadas para grafana.ini e provisioning (via $__env).
+      GRAFANA_OIDC_ENABLED: ${GRAFANA_OIDC_ENABLED:-false}
+      GRAFANA_OIDC_CLIENT_ID: ${GRAFANA_OIDC_CLIENT_ID:-atelie-observability}
+      GRAFANA_OIDC_CLIENT_SECRET: ${GRAFANA_OIDC_CLIENT_SECRET:-}
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://keycloak:8080}
+      KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8080}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-atelie}
+      ALERT_SMTP_HOST: ${ALERT_SMTP_HOST:-}
+      ALERT_SMTP_FROM: ${ALERT_SMTP_FROM:-}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+      ALERT_DISCORD_WEBHOOK_URL: ${ALERT_DISCORD_WEBHOOK_URL:-}
+      ALERT_SLACK_WEBHOOK_URL: ${ALERT_SLACK_WEBHOOK_URL:-}
+      ALERT_TELEGRAM_BOT_TOKEN: ${ALERT_TELEGRAM_BOT_TOKEN:-}
+      ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:-}
+    volumes:
+      - ./config/grafana/grafana.ini:/etc/grafana/grafana.ini:ro
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "${OBS_BIND_ADDR:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      prometheus:
+        condition: service_started
+      loki:
+        condition: service_started
+      tempo:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    labels:
+      com.atelie.observability.component: grafana
+
+  # ----------------------------------------------------- profiling + full
+  pyroscope:
+    <<: *common
+    image: grafana/pyroscope:1.13.0
+    profiles: ["profiling", "full"]
+    command: ["-config.file=/etc/pyroscope/pyroscope-config.yaml", "-config.expand-env=true"]
+    environment:
+      PYROSCOPE_RETENTION_PERIOD: ${PYROSCOPE_RETENTION_PERIOD:-72h}
+    volumes:
+      - ./config/pyroscope/pyroscope-config.yaml:/etc/pyroscope/pyroscope-config.yaml:ro
+      - pyroscope-data:/data
+    ports:
+      - "${OBS_BIND_ADDR:-127.0.0.1}:4040:4040"
+    # Sem healthcheck: imagem sem shell/wget/curl.
+    labels:
+      com.atelie.observability.component: pyroscope
+
+  # ---------------------------------------------------------- rum + full
+  alloy:
+    <<: *common
+    image: grafana/alloy:v1.8.2
+    profiles: ["rum", "full"]
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    environment:
+      ATELIE_WEB_ORIGIN: ${ATELIE_WEB_ORIGIN:-http://localhost:5173}
+      FARO_API_KEY: ${FARO_API_KEY:-change-me}
+    volumes:
+      - ./config/alloy:/etc/alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    ports:
+      - "${OBS_BIND_ADDR:-127.0.0.1}:12347:12347" # receptor Faro (RUM)
+      - "${OBS_BIND_ADDR:-127.0.0.1}:12345:12345" # UI do Alloy
+    # Sem healthcheck: imagem sem wget/curl confirmado.
+    labels:
+      com.atelie.observability.component: alloy
+
+  # ------------------------------------------------------- infra + full
+  blackbox-exporter:
+    <<: *common
+    image: prom/blackbox-exporter:v0.26.0
+    profiles: ["infra", "full"]
+    command: ["--config.file=/etc/blackbox/blackbox.yml"]
+    volumes:
+      - ./config/blackbox/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+    ports:
+      - "${OBS_BIND_ADDR:-127.0.0.1}:9115:9115"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9115/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    labels:
+      com.atelie.observability.component: blackbox-exporter
+
+  cadvisor:
+    <<: *common
+    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    profiles: ["infra", "full"]
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=15s
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.service,com.docker.compose.project
+    privileged: true
+    devices:
+      - /dev/kmsg
+    # No Docker Desktop (macOS/Windows) alguns destes mounts podem não existir
+    # (ex.: /dev/disk); nesse caso remova-os ou aceite métricas reduzidas.
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+      - /dev/disk/:/dev/disk:ro
+    # Porta 8080 só na rede interna (Prometheus raspa via DNS).
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    labels:
+      com.atelie.observability.component: cadvisor
+
+  node-exporter:
+    <<: *common
+    image: prom/node-exporter:v1.9.1
+    profiles: ["infra", "full"]
+    command:
+      - --path.rootfs=/host
+    # No macOS o Docker roda numa VM Linux: as métricas refletem a VM, não o host.
+    # O mount rslave também pode não ser suportado no Docker Desktop.
+    volumes:
+      - /:/host:ro,rslave
+    expose:
+      - "9100"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9100/metrics"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    labels:
+      com.atelie.observability.component: node-exporter
+
+  postgres-exporter:
+    <<: *common
+    image: prometheuscommunity/postgres-exporter:v0.17.1
+    profiles: ["infra", "full"]
+    # --extend.query-path existe na v0.17.1 (marcada DEPRECATED, mas funcional).
+    command: ["--extend.query-path=/etc/postgres-exporter/queries.yml"]
+    environment:
+      DATA_SOURCE_NAME: ${POSTGRES_EXPORTER_DSN:-postgresql://obs_monitor:change-me@postgres:5432/atelie?sslmode=disable}
+    volumes:
+      - ./config/prometheus/queries/postgres-custom.yml:/etc/postgres-exporter/queries.yml:ro
+    expose:
+      - "9187"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9187/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    labels:
+      com.atelie.observability.component: postgres-exporter
+
+  redis-exporter:
+    <<: *common
+    image: oliver006/redis_exporter:v1.70.0
+    profiles: ["infra", "full"]
+    environment:
+      REDIS_ADDR: ${REDIS_EXPORTER_ADDR:-redis://redis:6379}
+      REDIS_PASSWORD: ${REDIS_EXPORTER_PASSWORD:-}
+    expose:
+      - "9121"
+    # Sem healthcheck: imagem sem shell/wget/curl.
+    labels:
+      com.atelie.observability.component: redis-exporter
+
+  # ---------------------------------------------------------- loadtest
+  k6:
+    <<: *common
+    image: grafana/k6:1.0.0
+    profiles: ["loadtest"] # nunca sobe com "full"
+    restart: "no"
+    environment:
+      K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write
+      K6_PROMETHEUS_RW_TREND_STATS: "p(95),p(99),avg,max"
+      K6_PROMETHEUS_RW_NATIVE_HISTOGRAM: "false"
+      K6_TARGET_URL: ${K6_TARGET_URL:-http://grafana:3000/api/health}
+    volumes:
+      - ./load-tests:/scripts:ro
+    # Sem command fixo: run-load-test.sh passa "run ...".
+    labels:
+      com.atelie.observability.component: k6

@@ -1,0 +1,28 @@
+{
+  "resourceLogs": [{
+    "resource": {"attributes": [
+      {"key": "service.name", "value": {"stringValue": "lgpd-test"}},
+      {"key": "service.namespace", "value": {"stringValue": "atelie-digital"}},
+      {"key": "deployment.environment.name", "value": {"stringValue": "dev"}},
+      {"key": "service.instance.id", "value": {"stringValue": "lgpd-1"}}
+    ]},
+    "scopeLogs": [{
+      "scope": {"name": "lgpd-test"},
+      "logRecords": [{
+        "timeUnixNano": "__TS__",
+        "observedTimeUnixNano": "__TS__",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": {"stringValue": "cliente CPF 123.456.789-09 email fulano@example.com auth Bearer eyFAKE.TOKEN.123 cnpj 12.345.678/0001-95"},
+        "attributes": [
+          {"key": "user.email", "value": {"stringValue": "fulano@example.com"}},
+          {"key": "http.request.header.authorization", "value": {"stringValue": "Bearer eyFAKE.TOKEN.123"}},
+          {"key": "cpf", "value": {"stringValue": "12345678909"}},
+          {"key": "checkout_id", "value": {"stringValue": "3f8a1c2e-7b4d-4e6a-9c15-0d2b8e7f4a61"}}
+        ],
+        "traceId": "__TRACE_ID__",
+        "spanId": "__SPAN_ID__"
+      }]
+    }]
+  }]
+}

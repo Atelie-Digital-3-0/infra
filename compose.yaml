@@ -36,6 +36,8 @@ services:
     environment:
       OTELCOL_MEMORY_LIMIT_MIB: ${OTELCOL_MEMORY_LIMIT_MIB:-200}
       OBS_ENV: ${OBS_ENV:-dev}
+      # CORS do receiver OTLP/HTTP no config dev.
+      ATELIE_WEB_ORIGIN: ${ATELIE_WEB_ORIGIN:-http://localhost:5173}
     volumes:
       - ./config/otel-collector/${OTELCOL_CONFIG:-otel-collector.dev.yaml}:/etc/otelcol-contrib/config.yaml:ro
     ports:

@@ -1,0 +1,49 @@
+{
+  "resourceMetrics": [{
+    "resource": {"attributes": [
+      {"key": "service.name", "value": {"stringValue": "smoke-test"}},
+      {"key": "service.namespace", "value": {"stringValue": "atelie-digital"}},
+      {"key": "service.version", "value": {"stringValue": "0.0.0-smoke"}},
+      {"key": "deployment.environment.name", "value": {"stringValue": "dev"}},
+      {"key": "deployment.environment", "value": {"stringValue": "dev"}},
+      {"key": "service.instance.id", "value": {"stringValue": "smoke-1"}}
+    ]},
+    "scopeMetrics": [{
+      "scope": {"name": "smoke-test"},
+      "metrics": [
+        {
+          "name": "atelie.smoke.ping",
+          "unit": "1",
+          "description": "Contador sintético do smoke test",
+          "sum": {
+            "aggregationTemporality": 2,
+            "isMonotonic": true,
+            "dataPoints": [{
+              "startTimeUnixNano": "__TS_START__",
+              "timeUnixNano": "__TS__",
+              "asInt": "__PING_VALUE__",
+              "attributes": [{"key": "outcome", "value": {"stringValue": "ok"}}]
+            }]
+          }
+        },
+        {
+          "name": "atelie.smoke.duration",
+          "unit": "s",
+          "description": "Histograma sintético do smoke test",
+          "histogram": {
+            "aggregationTemporality": 2,
+            "dataPoints": [{
+              "startTimeUnixNano": "__TS_START__",
+              "timeUnixNano": "__TS__",
+              "count": "3",
+              "sum": 0.45,
+              "bucketCounts": ["1", "1", "1", "0"],
+              "explicitBounds": [0.1, 0.25, 0.5],
+              "attributes": [{"key": "outcome", "value": {"stringValue": "ok"}}]
+            }]
+          }
+        }
+      ]
+    }]
+  }]
+}

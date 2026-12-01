@@ -133,6 +133,7 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me}
       GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3000}
       # Repassadas para grafana.ini e provisioning (via $__env).
+      GRAFANA_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3000}
       GRAFANA_OIDC_ENABLED: ${GRAFANA_OIDC_ENABLED:-false}
       GRAFANA_OIDC_CLIENT_ID: ${GRAFANA_OIDC_CLIENT_ID:-atelie-observability}
       GRAFANA_OIDC_CLIENT_SECRET: ${GRAFANA_OIDC_CLIENT_SECRET:-}

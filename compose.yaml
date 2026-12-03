@@ -230,10 +230,14 @@ services:
 
   cadvisor:
     <<: *common
-    image: gcr.io/cadvisor/cadvisor:v0.52.1
+    image: gcr.io/cadvisor/cadvisor:v0.55.1
     profiles: ["infra", "full"]
+    environment:
+      # Docker Engine 29+ exige API >= 1.44; sem isto o factory docker do cAdvisor não registra.
+      DOCKER_API_VERSION: ${DOCKER_API_VERSION:-1.44}
     command:
       - --docker_only=true
+      - --containerd=/rootfs/run/containerd/containerd.sock
       - --housekeeping_interval=15s
       - --store_container_labels=false
       - --whitelisted_container_labels=com.docker.compose.service,com.docker.compose.project
@@ -289,7 +293,10 @@ services:
     image: prometheuscommunity/postgres-exporter:v0.17.1
     profiles: ["infra", "full"]
     # --extend.query-path existe na v0.17.1 (marcada DEPRECATED, mas funcional).
-    command: ["--extend.query-path=/etc/postgres-exporter/queries.yml"]
+    # --collector.stat_statements (desligado por padrão) alimenta o painel de top queries do dashboard 06.
+    command:
+      - --extend.query-path=/etc/postgres-exporter/queries.yml
+      - --collector.stat_statements
     environment:
       DATA_SOURCE_NAME: ${POSTGRES_EXPORTER_DSN:-postgresql://obs_monitor:change-me@postgres:5432/atelie?sslmode=disable}
     volumes:

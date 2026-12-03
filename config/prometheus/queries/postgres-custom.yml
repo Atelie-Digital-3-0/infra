@@ -37,33 +37,35 @@ atelie_outbox_oldest_pending:
         description: "Idade em segundos do evento PENDING mais antigo da outbox"
 
 atelie_webhook:
-  # status: CONFIRMAR NO SCHEMA DO atelie-core
+  # orders.webhook_events (V12) controla processamento via processed_at (NULL = pendente).
   query: |
-    SELECT status, COUNT(*)::float8 AS events
+    SELECT CASE WHEN processed_at IS NULL THEN 'PENDING' ELSE 'PROCESSED' END AS status,
+           COUNT(*)::float8 AS events
     FROM orders.webhook_events
-    GROUP BY status
+    GROUP BY 1
   master: true
   cache_seconds: 15
   metrics:
     - status:
         usage: "LABEL"
-        description: "Status do evento de webhook de pagamento"
+        description: "Status derivado do evento de webhook de pagamento"
     - events:
         usage: "GAUGE"
         description: "Quantidade de eventos de webhook por status"
 
 atelie_withdrawal:
-  # status: CONFIRMAR NO SCHEMA DO atelie-core
+  # accounts.withdrawal_events (V14) controla processamento via processed_at (NULL = pendente).
   query: |
-    SELECT status, COUNT(*)::float8 AS events
+    SELECT CASE WHEN processed_at IS NULL THEN 'PENDING' ELSE 'PROCESSED' END AS status,
+           COUNT(*)::float8 AS events
     FROM accounts.withdrawal_events
-    GROUP BY status
+    GROUP BY 1
   master: true
   cache_seconds: 15
   metrics:
     - status:
         usage: "LABEL"
-        description: "Status do evento de webhook de saque"
+        description: "Status derivado do evento de webhook de saque"
     - events:
         usage: "GAUGE"
         description: "Quantidade de eventos de saque por status"

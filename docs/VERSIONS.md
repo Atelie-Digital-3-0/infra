@@ -12,7 +12,7 @@ Tags pinadas (nunca `latest`). Coluna "verificada": resultado de `docker manifes
 | `grafana/grafana` | `12.0.0` | UI, provisioning, alerting, OIDC | sim |
 | `grafana/alloy` | `v1.8.2` | Receiver Faro (RUM) | sim |
 | `prom/blackbox-exporter` | `v0.26.0` | Probes HTTP/TCP | sim |
-| `gcr.io/cadvisor/cadvisor` | `v0.52.1` | Métricas de containers | sim |
+| `gcr.io/cadvisor/cadvisor` | `v0.55.1` | Métricas de containers (compatível com Docker Engine 29+ / containerd snapshotter) | sim |
 | `prom/node-exporter` | `v1.9.1` | Métricas de host | sim |
 | `prometheuscommunity/postgres-exporter` | `v0.17.1` | Métricas do PostgreSQL | sim |
 | `oliver006/redis_exporter` | `v1.70.0` | Métricas do Redis | sim |

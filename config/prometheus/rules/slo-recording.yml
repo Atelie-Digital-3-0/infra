@@ -12,35 +12,35 @@ groups:
       # ===== vitrine (objetivo 99.9%) =====
       # CONFIRMAR ROTA: vitrine pública = GET em /api/products/**, /api/stores/** (plano §6.4). "catalog" não existe no plano; mantido por contrato.
       - record: slo:sli_requests:rate5m
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*"}[5m]))
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*"}[5m]))
         labels:
           slo: vitrine
       - record: slo:sli_errors:rate5m
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*", status=~"5.."}[5m]))
+        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*", status=~"5.."}[5m]))
         labels:
           slo: vitrine
       - record: slo:sli_error:ratio_rate5m
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*", status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*"}[5m]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*", status=~"5.."}[5m])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*"}[5m])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*"}[5m])) > 0)
         labels:
           slo: vitrine
       - record: slo:sli_error:ratio_rate30m
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*", status=~"5.."}[30m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*"}[30m]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*", status=~"5.."}[30m])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*"}[30m])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*"}[30m])) > 0)
         labels:
           slo: vitrine
       - record: slo:sli_error:ratio_rate1h
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*", status=~"5.."}[1h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*"}[1h]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*", status=~"5.."}[1h])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*"}[1h])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*"}[1h])) > 0)
         labels:
           slo: vitrine
       - record: slo:sli_error:ratio_rate6h
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*", status=~"5.."}[6h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*"}[6h]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*", status=~"5.."}[6h])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*"}[6h])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*"}[6h])) > 0)
         labels:
           slo: vitrine
       - record: slo:sli_error:ratio_rate1d
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*", status=~"5.."}[1d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*"}[1d]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*", status=~"5.."}[1d])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*"}[1d])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*"}[1d])) > 0)
         labels:
           slo: vitrine
       - record: slo:sli_error:ratio_rate3d
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*", status=~"5.."}[3d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(products|stores|catalog).*"}[3d]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*", status=~"5.."}[3d])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*"}[3d])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", method="GET", uri=~"/api/(home|products|stores|catalog).*"}[3d])) > 0)
         labels:
           slo: vitrine
 
@@ -55,27 +55,27 @@ groups:
         labels:
           slo: checkout
       - record: slo:sli_error:ratio_rate5m
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[5m]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[5m])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[5m])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[5m])) > 0)
         labels:
           slo: checkout
       - record: slo:sli_error:ratio_rate30m
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[30m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[30m]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[30m])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[30m])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[30m])) > 0)
         labels:
           slo: checkout
       - record: slo:sli_error:ratio_rate1h
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[1h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[1h]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[1h])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[1h])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[1h])) > 0)
         labels:
           slo: checkout
       - record: slo:sli_error:ratio_rate6h
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[6h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[6h]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[6h])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[6h])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[6h])) > 0)
         labels:
           slo: checkout
       - record: slo:sli_error:ratio_rate1d
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[1d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[1d]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[1d])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[1d])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[1d])) > 0)
         labels:
           slo: checkout
       - record: slo:sli_error:ratio_rate3d
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[3d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[3d]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*", status=~"5.."}[3d])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[3d])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/orders/checkouts.*"}[3d])) > 0)
         labels:
           slo: checkout
 
@@ -90,27 +90,27 @@ groups:
         labels:
           slo: webhooks
       - record: slo:sli_error:ratio_rate5m
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[5m]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[5m])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[5m])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[5m])) > 0)
         labels:
           slo: webhooks
       - record: slo:sli_error:ratio_rate30m
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[30m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[30m]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[30m])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[30m])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[30m])) > 0)
         labels:
           slo: webhooks
       - record: slo:sli_error:ratio_rate1h
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[1h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[1h]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[1h])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[1h])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[1h])) > 0)
         labels:
           slo: webhooks
       - record: slo:sli_error:ratio_rate6h
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[6h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[6h]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[6h])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[6h])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[6h])) > 0)
         labels:
           slo: webhooks
       - record: slo:sli_error:ratio_rate1d
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[1d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[1d]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[1d])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[1d])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[1d])) > 0)
         labels:
           slo: webhooks
       - record: slo:sli_error:ratio_rate3d
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[3d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[3d]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*", status=~"5.."}[3d])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[3d])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/(orders|accounts)/webhooks.*"}[3d])) > 0)
         labels:
           slo: webhooks
 
@@ -125,27 +125,27 @@ groups:
         labels:
           slo: carrinho
       - record: slo:sli_error:ratio_rate5m
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[5m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[5m]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[5m])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[5m])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[5m])) > 0)
         labels:
           slo: carrinho
       - record: slo:sli_error:ratio_rate30m
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[30m])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[30m]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[30m])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[30m])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[30m])) > 0)
         labels:
           slo: carrinho
       - record: slo:sli_error:ratio_rate1h
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[1h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[1h]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[1h])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[1h])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[1h])) > 0)
         labels:
           slo: carrinho
       - record: slo:sli_error:ratio_rate6h
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[6h])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[6h]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[6h])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[6h])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[6h])) > 0)
         labels:
           slo: carrinho
       - record: slo:sli_error:ratio_rate1d
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[1d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[1d]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[1d])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[1d])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[1d])) > 0)
         labels:
           slo: carrinho
       - record: slo:sli_error:ratio_rate3d
-        expr: sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[3d])) / sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[3d]))
+        expr: (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*", status=~"5.."}[3d])) or (0 * sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[3d])))) / (sum(rate(http_server_requests_seconds_count{job=~"atelie-core", uri=~"/api/cart.*"}[3d])) > 0)
         labels:
           slo: carrinho
 
@@ -164,27 +164,27 @@ groups:
         labels:
           slo: outbox
       - record: slo:sli_error:ratio_rate5m
-        expr: sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[5m])) / sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[5m]))
+        expr: (sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[5m])) or (0 * sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[5m])))) / (sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[5m])) > 0)
         labels:
           slo: outbox
       - record: slo:sli_error:ratio_rate30m
-        expr: sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[30m])) / sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[30m]))
+        expr: (sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[30m])) or (0 * sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[30m])))) / (sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[30m])) > 0)
         labels:
           slo: outbox
       - record: slo:sli_error:ratio_rate1h
-        expr: sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[1h])) / sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[1h]))
+        expr: (sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[1h])) or (0 * sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[1h])))) / (sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[1h])) > 0)
         labels:
           slo: outbox
       - record: slo:sli_error:ratio_rate6h
-        expr: sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[6h])) / sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[6h]))
+        expr: (sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[6h])) or (0 * sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[6h])))) / (sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[6h])) > 0)
         labels:
           slo: outbox
       - record: slo:sli_error:ratio_rate1d
-        expr: sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[1d])) / sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[1d]))
+        expr: (sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[1d])) or (0 * sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[1d])))) / (sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[1d])) > 0)
         labels:
           slo: outbox
       - record: slo:sli_error:ratio_rate3d
-        expr: sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[3d])) / sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[3d]))
+        expr: (sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome="dead"}[3d])) or (0 * sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[3d])))) / (sum(rate(atelie_outbox_processed_total{job=~"atelie-core", outcome=~"success|dead"}[3d])) > 0)
         labels:
           slo: outbox
 

@@ -2,13 +2,22 @@
 DC := docker compose
 S ?=
 
-.PHONY: help env up up-full up-infra up-rum up-profiling down ps logs validate smoke lgpd load-test prod-config prod-lite-config
+.PHONY: help env targets-dev up up-full up-infra up-rum up-profiling down ps logs validate smoke lgpd load-test prod-config prod-lite-config
 
 help: ## Lista os alvos disponíveis
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-18s %s\n", $$1, $$2}'
 
 env: ## Copia .env.example para .env se não existir
 	@test -f .env || (cp .env.example .env && echo ".env criado")
+
+targets-dev: ## Ativa targets file_sd padrão de dev (rabbitmq, keycloak, minio, blackbox-health, blackbox-tcp)
+	@for j in rabbitmq keycloak minio blackbox-health blackbox-tcp; do \
+		dst="config/prometheus/targets/$$j.yml"; \
+		if [ ! -f "$$dst" ] || ! grep -q '^[[:space:]]*-[[:space:]]*targets:' "$$dst"; then \
+			sed -E '2,$$s/^# (- targets:|  labels:|    )/\1/' "config/prometheus/targets/$$j.yml.example" > "$$dst"; \
+			echo "$$dst ativado"; \
+		fi; \
+	done
 
 up: ## Sobe o core (collector, prometheus, loki, tempo, grafana)
 	$(DC) up -d

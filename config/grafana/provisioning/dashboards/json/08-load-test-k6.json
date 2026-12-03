@@ -65,7 +65,7 @@
           "uid": "prometheus"
         },
         "query": {
-          "query": "label_values(target_info, deployment_environment_name)",
+          "query": "label_values({deployment_environment_name!=\"\"}, deployment_environment_name)",
           "refId": "env"
         },
         "definition": "label_values(target_info, deployment_environment_name)",

@@ -28,7 +28,7 @@
           "uid": "prometheus"
         },
         "query": {
-          "query": "label_values(target_info, deployment_environment_name)",
+          "query": "label_values({deployment_environment_name!=\"\"}, deployment_environment_name)",
           "refId": "venv"
         },
         "refresh": 2,
@@ -764,7 +764,7 @@
       "id": 18,
       "type": "timeseries",
       "title": "Spring Modulith — chamadas entre módulos",
-      "description": "INCERTO: nomes de métrica conforme plano §4 não confirmados; usa spans observados do Modulith (modulith_*). Ajuste após ver as séries reais.",
+      "description": "Invocações entre módulos (module_invocations_seconds_count) e eventos publicados (module_events_published_total) do Spring Modulith.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -797,8 +797,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (module) (rate(modulith_module_invocations_seconds_count{job=~\"$service\", instance=~\"$instance\"}[$__rate_interval]))",
-          "legendFormat": "{{module}} chamadas/s"
+          "expr": "sum by (module_name) (rate(module_invocations_seconds_count{job=~\"$service\", instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{module_name}} chamadas/s"
         },
         {
           "refId": "B",
@@ -806,8 +806,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (module) (rate(modulith_events_published_total{job=~\"$service\", instance=~\"$instance\"}[$__rate_interval]))",
-          "legendFormat": "{{module}} eventos/s"
+          "expr": "sum by (module_name) (rate(module_events_published_total{job=~\"$service\", instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{module_name}} eventos/s"
         }
       ]
     },

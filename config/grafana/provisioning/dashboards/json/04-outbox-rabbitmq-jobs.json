@@ -40,7 +40,7 @@
           "uid": "prometheus"
         },
         "query": {
-          "query": "label_values(target_info, deployment_environment_name)",
+          "query": "label_values({deployment_environment_name!=\"\"}, deployment_environment_name)",
           "refId": "v_env"
         },
         "definition": "label_values(target_info, deployment_environment_name)",
@@ -64,7 +64,7 @@
           "uid": "prometheus"
         },
         "query": {
-          "query": "label_values(target_info{deployment_environment_name=~\"$env\"}, service_name)",
+          "query": "label_values({deployment_environment_name=~\"$env\", service_name!=\"\"}, service_name)",
           "refId": "v_service"
         },
         "definition": "label_values(target_info{deployment_environment_name=~\"$env\"}, service_name)",
@@ -88,7 +88,7 @@
           "uid": "prometheus"
         },
         "query": {
-          "query": "label_values(target_info{deployment_environment_name=~\"$env\",service_name=~\"$service\"}, service_instance_id)",
+          "query": "label_values({deployment_environment_name=~\"$env\", service_name=~\"$service\", service_instance_id!=\"\"}, service_instance_id)",
           "refId": "v_instance"
         },
         "definition": "label_values(target_info{deployment_environment_name=~\"$env\",service_name=~\"$service\"}, service_instance_id)",
@@ -837,8 +837,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (job, outcome) (rate(atelie_job_execution_seconds_count{deployment_environment_name=~\"$env\",service_name=~\"$service\",service_instance_id=~\"$instance\"}[$__rate_interval]))",
-          "legendFormat": "{{job}}/{{outcome}}"
+          "expr": "sum by (exported_job, outcome) (rate(atelie_job_execution_seconds_count{deployment_environment_name=~\"$env\",service_name=~\"$service\",service_instance_id=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{exported_job}}/{{outcome}}"
         }
       ],
       "id": 15,
@@ -886,8 +886,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, job) (rate(atelie_job_execution_seconds_bucket{deployment_environment_name=~\"$env\",service_name=~\"$service\",service_instance_id=~\"$instance\"}[$__rate_interval])))",
-          "legendFormat": "{{job}}"
+          "expr": "histogram_quantile(0.95, sum by (le, exported_job) (rate(atelie_job_execution_seconds_bucket{deployment_environment_name=~\"$env\",service_name=~\"$service\",service_instance_id=~\"$instance\"}[$__rate_interval])))",
+          "legendFormat": "{{exported_job}}"
         }
       ],
       "id": 16,
@@ -935,8 +935,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (job) (rate(atelie_job_items_recovered_total{deployment_environment_name=~\"$env\",service_name=~\"$service\",service_instance_id=~\"$instance\"}[$__rate_interval]))",
-          "legendFormat": "{{job}}"
+          "expr": "sum by (exported_job) (rate(atelie_job_items_recovered_total{deployment_environment_name=~\"$env\",service_name=~\"$service\",service_instance_id=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{exported_job}}"
         }
       ],
       "id": 17,

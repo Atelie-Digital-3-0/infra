@@ -40,7 +40,7 @@
           "value": "$__all"
         },
         "query": {
-          "query": "label_values(target_info, deployment_environment_name)",
+          "query": "label_values({deployment_environment_name!=\"\"}, deployment_environment_name)",
           "refId": "env"
         }
       },

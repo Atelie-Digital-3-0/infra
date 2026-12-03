@@ -40,7 +40,7 @@
           "uid": "prometheus"
         },
         "query": {
-          "query": "label_values(target_info, deployment_environment_name)",
+          "query": "label_values({deployment_environment_name!=\"\"}, deployment_environment_name)",
           "refId": "v_env"
         },
         "definition": "label_values(target_info, deployment_environment_name)",
@@ -64,7 +64,7 @@
           "uid": "prometheus"
         },
         "query": {
-          "query": "label_values(target_info{deployment_environment_name=~\"$env\"}, service_name)",
+          "query": "label_values({deployment_environment_name=~\"$env\", service_name!=\"\"}, service_name)",
           "refId": "v_service"
         },
         "definition": "label_values(target_info{deployment_environment_name=~\"$env\"}, service_name)",
@@ -88,7 +88,7 @@
           "uid": "prometheus"
         },
         "query": {
-          "query": "label_values(target_info{deployment_environment_name=~\"$env\",service_name=~\"$service\"}, service_instance_id)",
+          "query": "label_values({deployment_environment_name=~\"$env\", service_name=~\"$service\", service_instance_id!=\"\"}, service_instance_id)",
           "refId": "v_instance"
         },
         "definition": "label_values(target_info{deployment_environment_name=~\"$env\",service_name=~\"$service\"}, service_instance_id)",

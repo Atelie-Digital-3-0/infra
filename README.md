@@ -8,13 +8,113 @@ Microserviço central de observabilidade do ecossistema Ateliê Digital: stack D
 - `curl` e `jq` (smoke test, lint de dashboards, scripts de verificação).
 - `make` e `bash`.
 
-## Início rápido
+## Como iniciar os dois projetos (`Atelie-Digital-observability` + `Atelie-Digital`)
 
-```bash
-make env && make up && make smoke
-```
+> **Prioridade para a configuração de produção:** sempre dê preferência a subir os dois projetos com os overrides de produção (`compose.prod.yaml` — ou `compose.prod-lite.yaml` em VPS com pouca memória), pois eles aplicam isolamento de portas (somente loopback para proxy reverso HTTPS), limites de CPU/RAM, retenção adequada, `OBS_ENV=prod`, collector sem CORS aberto e autenticação OIDC no Grafana.
+>
+> **Ordem obrigatória:** suba **primeiro** este repositório (`Atelie-Digital-observability`), pois ele cria a rede Docker externa `atelie-observability-net` na qual o `Atelie-Digital` se conecta.
 
-Grafana em http://127.0.0.1:3000 (usuário `admin`, senha de `GRAFANA_ADMIN_PASSWORD` no `.env`; padrão `change-me`). Rode `make help` para ver todos os alvos.
+### 1. Modo Produção — Recomendado (prioritário)
+
+#### Passo A — Subir a observabilidade (`Atelie-Digital-observability`)
+
+1. Crie e configure o `.env` de produção (mantenha comentadas as variáveis de dev como `OBS_ENV`, `OTELCOL_CONFIG` e `*_RETENTION_*` para não sobrescrever os defaults de produção):
+   ```bash
+   cp .env.example .env
+   ```
+   Preencha no `.env`:
+   - `GRAFANA_ROOT_URL=https://obs.<dominio>`
+   - `GRAFANA_ADMIN_PASSWORD=<senha-forte>`
+   - `GRAFANA_OIDC_CLIENT_SECRET=<secret-do-client-no-keycloak>` (ver [docs/keycloak-client.md](./docs/keycloak-client.md); mantenha `GRAFANA_DISABLE_LOGIN_FORM=false` até validar o login OIDC)
+   - `KEYCLOAK_PUBLIC_URL=https://auth.<dominio>`
+   - `ATELIE_WEB_ORIGIN=https://<dominio-do-front>` e `FARO_API_KEY=<chave-forte>`
+   - `POSTGRES_EXPORTER_DSN=postgresql://obs_monitor:<senha-obs-monitor>@postgres:5432/atelie?sslmode=disable`
+   - `REDIS_EXPORTER_PASSWORD=<senha-do-redis>` (se houver autenticação no Redis)
+
+2. Ative os alvos de scrape do Prometheus em `config/prometheus/targets/` copiando os `.yml.example` correspondentes (`rabbitmq.yml`, `keycloak.yml`, `minio.yml`, `blackbox-health.yml`, `blackbox-tcp.yml`, `blackbox-tls.yml`) e ajustando `env: prod` (detalhes em [config/prometheus/targets/README.md](./config/prometheus/targets/README.md)).
+
+3. Valide a configuração e suba a stack completa de produção:
+   ```bash
+   make prod-config
+   docker compose -f compose.yaml -f compose.prod.yaml --profile full up -d
+   ```
+   *(Em VPS enxuta de ~1,2 a 1,5 GB de RAM, use o `prod-lite` no lugar do comando acima: `docker compose -f compose.yaml -f compose.prod-lite.yaml --profile tracing up -d` — veja a seção [prod-lite](#prod-lite)).*
+
+4. Exponha apenas `127.0.0.1:3000` (Grafana) e `127.0.0.1:12347/collect` (Faro RUM) atrás do proxy reverso com TLS ([docs/security.md](./docs/security.md)). Nenhuma outra porta é publicada no host em produção.
+
+#### Passo B — Subir o sistema principal (`../Atelie-Digital`)
+
+1. No repositório `../Atelie-Digital`, configure o `.env` de produção com os segredos obrigatórios (`DATABASE_USERNAME`, `DATABASE_PASSWORD`, `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_HOSTNAME`, `KEYCLOAK_ROLES_CLIENT_SECRET`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `SMTP_*`, `ATELIE_WEB_ORIGIN`, `GOOGLE_CLIENT_*`) e alinhe as variáveis de observabilidade:
+   - `DEPLOYMENT_ENVIRONMENT=prod`
+   - `OBS_MONITOR_PASSWORD=<mesma-senha-do-POSTGRES_EXPORTER_DSN>`
+   - `PYROSCOPE_ENABLED=true`
+
+2. Suba a infraestrutura de produção conectada à rede `atelie-observability-net`:
+   ```bash
+   cd ../Atelie-Digital
+   docker compose -f compose.prod.yaml -f compose.prod.observability.yaml --env-file .env up -d
+   ```
+
+3. Construa e suba o container do `atelie-core` na mesma rede com alias DNS `atelie-core` (a porta `8081` do Actuator fica restrita à rede interna para o Prometheus raspar `/actuator/prometheus`):
+   ```bash
+   docker build -t atelie-core:prod .
+   docker run -d --name atelie-core --restart unless-stopped \
+     --env-file .env \
+     --network atelie-prod_default \
+     -p 127.0.0.1:8080:8080 \
+     -e DEPLOYMENT_ENVIRONMENT=prod \
+     -e OTEL_SERVICE_NAME=atelie-core \
+     -e OTEL_RESOURCE_ATTRIBUTES=service.namespace=atelie-digital,deployment.environment.name=prod,deployment.environment=prod \
+     -e OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317 \
+     -e OTEL_EXPORTER_OTLP_PROTOCOL=grpc \
+     -e OTEL_TRACES_EXPORTER=otlp \
+     -e OTEL_LOGS_EXPORTER=otlp \
+     -e OTEL_METRICS_EXPORTER=none \
+     -e PYROSCOPE_ENABLED=true \
+     -e PYROSCOPE_APPLICATION_NAME=atelie-core \
+     -e PYROSCOPE_SERVER_ADDRESS=http://pyroscope:4040 \
+     -e PYROSCOPE_LABELS=service.namespace=atelie-digital,deployment.environment=prod \
+     atelie-core:prod
+   docker network connect --alias atelie-core atelie-observability-net atelie-core
+   ```
+
+### 2. Modo Desenvolvimento Local (alternativa para ambiente local)
+
+1. Suba a observabilidade completa com os alvos de dev ativados:
+   ```bash
+   make env && make targets-dev && make up-full && make smoke
+   ```
+2. Em seguida, suba a infraestrutura + `atelie-core` no `../Atelie-Digital`:
+   ```bash
+   cd ../Atelie-Digital
+   docker compose -f compose.yaml -f compose.observability.yaml --profile app up -d --build
+   ```
+
+Grafana local em http://127.0.0.1:3000 (usuário `admin`, senha de `GRAFANA_ADMIN_PASSWORD` no `.env`; padrão `change-me`). Rode `make help` para ver todos os alvos.
+
+## Status dos Dashboards
+
+Os dashboards são provisionados automaticamente em `config/grafana/provisioning/dashboards/json/`. Estado atual da integração com o `Atelie-Digital`:
+
+### Funcionando
+
+| Dashboard | O que exibe hoje | Observações |
+|---|---|---|
+| **00 · Saúde da Observabilidade** (`00-observability-self.json`) | Saúde (`up`) de Prometheus, Collector, Loki, Tempo, Grafana, Pyroscope e Alloy; taxas de ingestão/falha OTLP; filas/RSS do Collector; séries TSDB; logs e traces recentes de `atelie-digital`. | 100% operacional. |
+| **01 · Executive SLO** (`01-executive-slo.json`) | Disponibilidade, objetivo, error budget remanescente, burn rate (1h/6h), razão de erro (5m/1h), `up` por job e `probe_success` (Blackbox) para `vitrine`, `checkout`, `webhooks`, `outbox` e `carrinho`. | Calcula assim que há tráfego nas respectivas rotas (sem tráfego exibe *No data* por design para não tratar ociosidade como erro). |
+| **02 · Core RED + JVM + Modulith** (`02-atelie-core-red-jvm.json`) | Taxa, % erro 5xx e latência (`p50`/`p95`/`p99`) HTTP por rota; memória JVM, GC, threads, CPU e classes; pool HikariCP; threads Tomcat e executores; invocações/eventos do Spring Modulith; cache Caffeine e traces com erro. | Painéis de `http_client` populam quando o `atelie-core` executa chamadas HTTP de saída. |
+| **04 · Outbox / RabbitMQ / Jobs** (`04-outbox-rabbitmq-jobs.json`) | Backlog da Outbox por status, eventos `DEAD`, idade do `PENDING` mais antigo, taxa de processamento da Outbox, filas/mensagens/consumers do RabbitMQ e execuções/duração `p95` dos jobs Quartz (`payment_reconciliation`, `subaccount_reconciliation`, `withdrawal_event_recovery`). | Painéis específicos de `atelie_job_items_recovered_total`, `atelie_worker_*` e `atelie_audit_*` aguardam instrumentação/serviços correspondentes. |
+| **06 · Infraestrutura (Postgres, Redis, MinIO, Keycloak)** (`06-infra-postgres-redis-minio-kc.json`) | PostgreSQL (`pg_up`, cache hit, deadlocks, conexões, TPS, tamanho dos bancos e top queries via `pg_stat_statements`), Redis (`redis_up`, AOF, clientes, memória, ops/s, hits/misses), MinIO (nós, capacidade, S3), Keycloak (HTTP e logins/erros), Containers (`cAdvisor`) e Host (`node-exporter`). | `Memória usada / max` do Redis requer `--maxmemory` configurado; `Replication lag` só popula se houver réplica PostgreSQL. |
+
+### Parciais ou não funcionando (por recurso/serviço pendente)
+
+| Dashboard | Status | O que está pendente |
+|---|---|---|
+| **05 · Integrações externas** (`05-external-integrations.json`) | **Parcial** | Probes HTTP/TCP do Blackbox funcionam, e `atelie_external_call_*` / `http_client_requests_*` populam quando há chamadas a ViaCEP, Melhor Envio, AbacatePay ou Keycloak Admin. **Pendente:** dependência `resilience4j` no backend (painéis de Circuit Breaker/Retries) e domínio HTTPS em `targets/blackbox-tls.yml` (expiração TLS). |
+| **03 · Orders / PIX / Financeiro** (`03-orders-pix-financial.json`) | **Não funcionando** | Instrumentação das métricas de domínio no `Atelie-Digital` (`atelie.checkout.*`, `atelie.payment.*`, `atelie.webhook.received`, `atelie.withdrawal.requested`, `atelie.subaccount.provisioning`). |
+| **07 · Frontend RUM (Web Vitals)** (`07-frontend-rum-web-vitals.json`) | **Não funcionando** | Aplicação frontend (`atelie-web`) instrumentada com `@grafana/faro-web-sdk` e `@grafana/faro-web-tracing` apontando para o Alloy (`:12347/collect`). |
+| **08 · Teste de carga k6** (`08-load-test-k6.json`) | **Sob demanda / Parcial** | Profundidade/drenagem de fila e CPU/memória do `atelie-core` funcionam. **Pendente:** séries `k6_*` só existem ao executar `make load-test`, e a contagem de réplicas do worker depende da criação do `atelie-worker`. |
+| **09 · Worker pesado** (`09-heavy-worker.json`) | **Não funcionando** | Implementação e deploy do serviço `atelie-worker` na rede `atelie-observability-net` expondo `/actuator/prometheus` e métricas `atelie_worker_*`. |
 
 ## Arquitetura
 
@@ -96,6 +196,7 @@ Contrato do [spec §1](./AGENT_INTEGRATION_SPEC.md). Serviços containerizados e
 | Comando | O que faz |
 |---|---|
 | `make env` | Cria `.env` a partir de `.env.example` (se não existir) |
+| `make targets-dev` | Ativa os targets `file_sd` padrão de dev (`rabbitmq`, `keycloak`, `minio`, `blackbox-health`, `blackbox-tcp`) |
 | `make up` / `up-full` / `up-infra` / `up-rum` / `up-profiling` | Sobe o core ou o perfil indicado |
 | `make down` | Derruba tudo (todos os perfis) e remove órfãos |
 | `make ps` / `make logs S=<servico>` | Lista containers / segue logs |
@@ -109,22 +210,11 @@ Contrato do [spec §1](./AGENT_INTEGRATION_SPEC.md). Serviços containerizados e
 
 Guia completo, com contrato OTel, targets do Prometheus, gateways e receitas por stack: [docs/integrations/ONBOARDING.md](./docs/integrations/ONBOARDING.md). Templates em [docs/integrations/templates/](./docs/integrations/templates/) (compose, `.env` OTel, targets file_sd, Faro, gateway). Para verificar a integração, use `docs/integrations/templates/verify-service.sh`. Alvos externos (RabbitMQ, Keycloak, MinIO, serviços, blackbox) entram como arquivos em `config/prometheus/targets/` (copie os `.yml.example`; veja o [README dos targets](./config/prometheus/targets/README.md)).
 
-## Produção
+## Detalhes do override de produção
 
-```bash
-docker compose -f compose.yaml -f compose.prod.yaml --profile full up -d
-```
+[compose.prod.yaml](./compose.prod.yaml) (passo a passo de subida em [Modo Produção](#1-modo-produção--recomendado-prioritário)) aplica limites de memória/CPU, retenção longa (Prometheus 90d/20GB; Loki, Tempo e Pyroscope 720h), restart `always`, logs 50m x 5, `OBS_ENV=prod`, collector com `otel-collector.prod.yaml` (sem CORS) e **remove as portas** exceto Grafana (`127.0.0.1:3000`) e Faro (`127.0.0.1:12347`). Grafana sobe com OIDC/Keycloak, cookie `secure` e `enforce_domain`.
 
-[compose.prod.yaml](./compose.prod.yaml) aplica limites de memória/CPU, retenção longa (Prometheus 90d/20GB; Loki, Tempo e Pyroscope 720h), restart `always`, logs 50m x 5, `OBS_ENV=prod`, collector com `otel-collector.prod.yaml` (sem CORS) e **remove as portas** exceto Grafana (`127.0.0.1:3000`) e Faro (`127.0.0.1:12347`). Grafana sobe com OIDC/Keycloak, cookie `secure` e `enforce_domain`.
-
-Checklist:
-
-1. `.env` de prod: defina `GRAFANA_ROOT_URL=https://obs.<dominio>`, `GRAFANA_OIDC_CLIENT_SECRET`, `GRAFANA_ADMIN_PASSWORD`, `FARO_API_KEY` e `ATELIE_WEB_ORIGIN`. As linhas de dev (`OTELCOL_CONFIG`, `OTELCOL_MEMORY_LIMIT_MIB`, `*_RETENTION_*`, `OBS_ENV`) vêm **comentadas** no `.env.example`; mantenha-as assim (ou ausentes) no `.env` de prod, senão sobrescrevem os defaults de prod/prod-lite.
-2. Proxy reverso com TLS: `obs.<dominio>` para o Grafana e `rum.<dominio>/collect` para o Alloy ([docs/security.md](./docs/security.md), seção Proxy reverso).
-3. Keycloak: client conforme [docs/keycloak-client.md](./docs/keycloak-client.md); `GRAFANA_DISABLE_LOGIN_FORM=true` só depois de testar o OIDC.
-4. Valide: `make prod-config` (com `GRAFANA_OIDC_CLIENT_SECRET` definido) e `scripts/backup-configs.sh` para o primeiro backup.
-
-Segurança, matriz de exposição e LGPD: [docs/security.md](./docs/security.md).
+Validação adicional e backup antes do go-live: `make prod-config` (com `GRAFANA_OIDC_CLIENT_SECRET` definido) e `scripts/backup-configs.sh`. Segurança, matriz de exposição e LGPD: [docs/security.md](./docs/security.md).
 
 ## prod-lite
 

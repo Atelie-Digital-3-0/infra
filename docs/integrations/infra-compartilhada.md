@@ -47,6 +47,31 @@ GRANT SELECT ON accounts.withdrawal_events TO obs_monitor;
 - Revisar os nomes de coluna marcados `CONFIRMAR NO SCHEMA` em `postgres-custom.yml`.
 - Para o `keycloak-db`, usar um segundo exporter ou DSN próprio (fora deste escopo).
 
+### 1.1 Banco do serviço de auditoria (`atelie-logs`, repositório `Audit`)
+
+Exporter dedicado (`postgres-exporter-audit`, perfis `infra`/`full`) com queries em
+`config/prometheus/queries/postgres-audit.yml`; alimenta o dashboard
+**10 · Saúde do banco de auditoria** e os alertas `atelie-*-auditoria-*`. Funciona com o
+banco de auditoria no mesmo Postgres do `atelie-core` ou num servidor separado.
+
+1. No `Audit`, `alembic upgrade head` cria o índice `ix_audit_log_ingested_at` e as views
+   agregadas `obs_audit_freshness`, `obs_audit_ingestion_5m` e `obs_audit_ingestion_lag_5m`.
+2. Ainda no `Audit`, crie/ajuste o `obs_monitor` conectado ao banco de auditoria:
+
+```bash
+psql "postgresql://<admin>@<host>:5432/<banco-auditoria>" \
+  -v obs_password='<senha>' -v audit_schema='<DATABASE_SCHEMA>' \
+  -f scripts/observability/setup-obs-monitor.sql
+```
+
+   O script concede `pg_monitor`, `CONNECT`, `USAGE` no schema e `SELECT` **apenas** nas
+   views `obs_audit_*` e em `alembic_version` (nunca em `audit_log`: o monitor não lê
+   `delta`, `user_id` nem `entity_id`), e fixa o `search_path` do `obs_monitor` nesse banco.
+   Se o papel já existir no servidor, a senha é mantida.
+3. `.env` desta stack: `AUDIT_POSTGRES_EXPORTER_DSN=postgresql://obs_monitor:<senha>@<host>:5432/<banco-auditoria>?sslmode=disable`.
+4. Serviço: suba o `Audit` com `docker-compose.observability.yaml` e ative os targets
+   `services.yml` e `blackbox-health.yml` do `atelie-logs` (ver [ONBOARDING](ONBOARDING.md#auditoria-atelie-logs)).
+
 ## 2. Redis
 
 - Nenhuma alteração no Redis; apenas conectar à rede compartilhada.
@@ -93,6 +118,7 @@ GRANT SELECT ON accounts.withdrawal_events TO obs_monitor;
 | Componente | Habilitar | Arquivo de targets | Variável `.env` |
 |---|---|---|---|
 | PostgreSQL | `obs_monitor`, `pg_monitor`, GRANTs, `pg_stat_statements` | nenhum | `POSTGRES_EXPORTER_DSN` |
+| Banco de auditoria | migrações do `Audit` + `setup-obs-monitor.sql` (views `obs_audit_*`) | nenhum (`services.yml`/`blackbox-health.yml` para o serviço) | `AUDIT_POSTGRES_EXPORTER_DSN` |
 | Redis | rede compartilhada | nenhum | `REDIS_EXPORTER_ADDR`, `REDIS_EXPORTER_PASSWORD` |
 | RabbitMQ | `rabbitmq_prometheus`, DLQ `.dead` | `rabbitmq.yml` | nenhuma |
 | Keycloak | `KC_METRICS_ENABLED`, `KC_HEALTH_ENABLED` | `keycloak.yml` | `KEYCLOAK_*` (OIDC) |

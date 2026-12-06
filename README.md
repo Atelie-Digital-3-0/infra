@@ -29,6 +29,7 @@ Microserviço central de observabilidade do ecossistema Ateliê Digital: stack D
    - `KEYCLOAK_PUBLIC_URL=https://auth.<dominio>`
    - `ATELIE_WEB_ORIGIN=https://<dominio-do-front>` e `FARO_API_KEY=<chave-forte>`
    - `POSTGRES_EXPORTER_DSN=postgresql://obs_monitor:<senha-obs-monitor>@postgres:5432/atelie?sslmode=disable`
+   - `AUDIT_POSTGRES_EXPORTER_DSN=postgresql://obs_monitor:<senha-obs-monitor>@<host>:5432/<banco-auditoria>?sslmode=disable` (banco do serviço de auditoria; ver Passo C)
    - `REDIS_EXPORTER_PASSWORD=<senha-do-redis>` (se houver autenticação no Redis)
 
 2. Ative os alvos de scrape do Prometheus em `config/prometheus/targets/` copiando os `.yml.example` correspondentes (`rabbitmq.yml`, `keycloak.yml`, `minio.yml`, `blackbox-health.yml`, `blackbox-tcp.yml`, `blackbox-tls.yml`) e ajustando `env: prod` (detalhes em [config/prometheus/targets/README.md](./config/prometheus/targets/README.md)).
@@ -78,6 +79,16 @@ Microserviço central de observabilidade do ecossistema Ateliê Digital: stack D
    docker network connect --alias atelie-core atelie-observability-net atelie-core
    ```
 
+#### Passo C — Subir o serviço de auditoria (`../Audit`)
+
+1. No `.env` do `Audit`, aponte `DATABASE_URL`/`DATABASE_SCHEMA` para o banco de auditoria e suba com o override de observabilidade (alias `atelie-logs`, porta de gerenciamento `8081` só na rede interna):
+   ```bash
+   cd ../Audit
+   docker compose -f docker-compose.yaml -f docker-compose.observability.yaml up -d --build
+   ```
+2. Com as migrações aplicadas (o `entrypoint.sh` roda `alembic upgrade head`), crie o usuário de monitoramento no banco de auditoria com `scripts/observability/setup-obs-monitor.sql` do `Audit` (detalhes em [infra compartilhada §1.1](./docs/integrations/infra-compartilhada.md#11-banco-do-serviço-de-auditoria-atelie-logs-repositório-audit)).
+3. Nesta stack, ative `config/prometheus/targets/services.yml` e `blackbox-health.yml` com os modelos do `atelie-logs` em [docs/integrations/templates/](./docs/integrations/templates/) e confira o dashboard **10 · Saúde do banco de auditoria**.
+
 ### 2. Modo Desenvolvimento Local (alternativa para ambiente local)
 
 1. Suba a observabilidade completa com os alvos de dev ativados:
@@ -105,6 +116,7 @@ Os dashboards são provisionados automaticamente em `config/grafana/provisioning
 | **02 · Core RED + JVM + Modulith** (`02-atelie-core-red-jvm.json`) | Taxa, % erro 5xx e latência (`p50`/`p95`/`p99`) HTTP por rota; memória JVM, GC, threads, CPU e classes; pool HikariCP; threads Tomcat e executores; invocações/eventos do Spring Modulith; cache Caffeine e traces com erro. | Painéis de `http_client` populam quando o `atelie-core` executa chamadas HTTP de saída. |
 | **04 · Outbox / RabbitMQ / Jobs** (`04-outbox-rabbitmq-jobs.json`) | Backlog da Outbox por status, eventos `DEAD`, idade do `PENDING` mais antigo, taxa de processamento da Outbox, filas/mensagens/consumers do RabbitMQ e execuções/duração `p95` dos jobs Quartz (`payment_reconciliation`, `subaccount_reconciliation`, `withdrawal_event_recovery`). | Painéis específicos de `atelie_job_items_recovered_total`, `atelie_worker_*` e `atelie_audit_*` aguardam instrumentação/serviços correspondentes. |
 | **06 · Infraestrutura (Postgres, Redis, MinIO, Keycloak)** (`06-infra-postgres-redis-minio-kc.json`) | PostgreSQL (`pg_up`, cache hit, deadlocks, conexões, TPS, tamanho dos bancos e top queries via `pg_stat_statements`), Redis (`redis_up`, AOF, clientes, memória, ops/s, hits/misses), MinIO (nós, capacidade, S3), Keycloak (HTTP e logins/erros), Containers (`cAdvisor`) e Host (`node-exporter`). | `Memória usada / max` do Redis requer `--maxmemory` configurado; `Replication lag` só popula se houver réplica PostgreSQL. |
+| **10 · Saúde do banco de auditoria** (`10-audit-database-health.json`) | Banco do `atelie-logs` (repo `Audit`): disponibilidade vista pelo exporter e pelo serviço, tempo desde o último log, atraso evento → gravação (p50/p95/p99), volume por serviço de origem e ação, detecção de `UPDATE`/`DELETE` na trilha append-only, revisão Alembic, tamanho/crescimento/índices/vacuum de `audit_log`, duração das gravações por fila, pool de conexões do serviço, conexões, transações e locks. | Requer as migrações e o `setup-obs-monitor.sql` do `Audit`, `AUDIT_POSTGRES_EXPORTER_DSN` e perfil `infra`/`full`; os painéis do serviço exigem os targets `services.yml`/`blackbox-health.yml` do `atelie-logs`. Alertas `atelie-*-auditoria-*` em [docs/alerting.md](./docs/alerting.md). |
 
 ### Parciais ou não funcionando (por recurso/serviço pendente)
 
@@ -155,7 +167,7 @@ Sem perfil, sobe o **core**. Perfis se somam (`docker compose --profile infra --
 | (core) | otel-collector, prometheus, loki, tempo, grafana | `make up` | ~2,5 GB (limites prod 3,5 GB) |
 | `profiling` | pyroscope | `make up-profiling` | +0,3 a 0,5 GB |
 | `rum` | alloy (Faro) | `make up-rum` | +0,2 a 0,4 GB |
-| `infra` | blackbox, cadvisor, node-exporter, postgres-exporter, redis-exporter | `make up-infra` | +0,3 a 0,4 GB |
+| `infra` | blackbox, cadvisor, node-exporter, postgres-exporter, postgres-exporter-audit, redis-exporter | `make up-infra` | +0,3 a 0,4 GB |
 | `full` | profiling + rum + infra (sem k6) | `make up-full` | ~4 a 5 GB |
 | `loadtest` | k6 (nunca sobe com `full`) | `scripts/run-load-test.sh` | efêmero |
 

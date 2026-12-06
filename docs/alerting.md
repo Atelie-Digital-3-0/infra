@@ -93,6 +93,14 @@ Roteamento: agrupamento por `alertname, severity`. P1: group_wait 10s, repetiç�
 - **Impacto:** O error budget do SLO será esgotado em poucas horas se nada mudar.
 - **Diagnóstico:** Dashboard 01 (SLO e error budget por `slo`); identifique a rota/serviço ofensor no 02 e 03. Dashboard principal: `atelie-01`.
 
+<a id="auditoria-adulterada"></a>
+### P1 — Registros de auditoria alterados ou removidos
+
+- **UID:** `atelie-p1-auditoria-adulterada` | **for:** `0m`
+- **O que significa:** UPDATE ou DELETE em `audit_log`, que é append-only (o atelie-logs só faz INSERT). Consulta: `increase(pg_stat_user_tables_n_tup_upd/n_tup_del{job="postgres-exporter-audit",relname="audit_log"}[10m])`.
+- **Impacto:** Integridade da trilha de auditoria comprometida (compliance/LGPD); possível acesso indevido ao banco.
+- **Diagnóstico:** Trate como incidente de segurança: identifique sessões e usuários com escrita no banco (`pg_stat_activity`, logs do Postgres com `log_statement=mod`), migrações recentes e acessos administrativos; preserve evidências antes de corrigir. Dashboard principal: `atelie-10`.
+
 <a id="latencia-checkout"></a>
 ### P2 — Latência p95 do checkout > 2s
 
@@ -141,6 +149,22 @@ Roteamento: agrupamento por `alertname, severity`. P1: group_wait 10s, repetiç�
 - **Impacto:** Trilha de auditoria atrasada; risco de estourar a fila.
 - **Diagnóstico:** Dashboard 04; confirme se o atelie-logs está ativo e `AUDIT_PUBLISH_ENABLED`; consumidores da fila `logs.events`. Dashboard principal: `atelie-04`.
 
+<a id="banco-auditoria-indisponivel"></a>
+### P2 — Banco de auditoria indisponível para o atelie-logs
+
+- **UID:** `atelie-p2-banco-auditoria-indisponivel` | **for:** `2m`
+- **O que significa:** O `SELECT 1` periódico do atelie-logs falha (`atelie_audit_db_up == 0`); `/health/readiness` responde 503. Consulta: `min(atelie_audit_db_up{service_name="atelie-logs"})`.
+- **Impacto:** Nenhum log de auditoria é gravado; mensagens vão para a DLQ e se acumulam no RabbitMQ.
+- **Diagnóstico:** Compare com `pg_up` do `postgres-exporter-audit` no dashboard 10: ambos DOWN = banco fora; só o serviço DOWN = rede, credencial (`DATABASE_URL`) ou pool esgotado. Veja conexões e `max_connections`. Dashboard principal: `atelie-10`.
+
+<a id="dlq-auditoria-em-loop"></a>
+### P2 — DLQ de auditoria reprocessando falhas em loop
+
+- **UID:** `atelie-p2-dlq-auditoria-em-loop` | **for:** `10m`
+- **O que significa:** Mensagens da `logs.receiver.dlq` falham ao gravar e voltam para a fila (`nack(requeue=True)`) continuamente. Consulta: `sum(rate(atelie_audit_db_write_duration_seconds_count{queue="dlq",outcome=~"error|integrity_error"}[5m]))`.
+- **Impacto:** CPU e rollbacks constantes no banco de auditoria; o evento em questão nunca é auditado.
+- **Diagnóstico:** Logs do atelie-logs (`Falha ao gravar AuditLog`) mostram o erro (ex.: valor maior que a coluna). Corrija o produtor ou mova a mensagem para análise manual no RabbitMQ. Dashboard principal: `atelie-10` (painel "Gravações por resultado").
+
 <a id="quartz-sem-sucesso"></a>
 ### P2 — Job Quartz sem execução bem-sucedida há > 5m
 
@@ -188,3 +212,11 @@ Roteamento: agrupamento por `alertname, severity`. P1: group_wait 10s, repetiç�
 - **O que significa:** Aumento anormal de retries WATCH/MULTI/EXEC. Consulta: `sum(rate(atelie_cart_watch_retries_total[10m]))`.
 - **Impacto:** Contenção alta no carrinho Redis; possíveis falhas ao adicionar itens.
 - **Diagnóstico:** Dashboard 06 e 03; pico de tráfego/contenção em itens populares; latência do Redis. Dashboard principal: `atelie-06`.
+
+<a id="ingestao-auditoria-atrasada"></a>
+### P3 — Atraso de ingestão da auditoria acima de 5 min
+
+- **UID:** `atelie-p3-ingestao-auditoria-atrasada` | **for:** `10m`
+- **O que significa:** p95 de `ingested_at - event_timestamp` dos logs gravados nos últimos 5 min acima de 300s. Consulta: `max(atelie_audit_db_ingestion_lag_5m_p95_seconds{job="postgres-exporter-audit"})`.
+- **Impacto:** Trilha de auditoria atrasada; consultas no painel admin não refletem eventos recentes.
+- **Diagnóstico:** Fila `logs.receiver.queue` e outbox do atelie-core no dashboard 04; duração da gravação e pool no dashboard 10; relógio dos produtores (atraso negativo indica relógio adiantado). Dashboard principal: `atelie-10`.

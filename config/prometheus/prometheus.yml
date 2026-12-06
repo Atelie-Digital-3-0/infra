@@ -69,6 +69,14 @@ scrape_configs:
       - targets: ["postgres-exporter:9187"]
     metric_relabel_configs: *cardinality_guard
 
+  # Banco do serviço de auditoria (atelie-logs): exporter dedicado, dashboard 10.
+  - job_name: postgres-exporter-audit
+    static_configs:
+      - targets: ["postgres-exporter-audit:9187"]
+        labels:
+          service_name: atelie-logs
+    metric_relabel_configs: *cardinality_guard
+
   - job_name: redis-exporter
     static_configs:
       - targets: ["redis-exporter:9121"]

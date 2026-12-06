@@ -410,6 +410,46 @@ groups:
           description: "O SLO {{ $labels.slo }} consome budget a >14.4x (erro 1h = {{ $values.B.Value }})."
           dashboard: "/d/atelie-01"
           runbook_url: "docs/alerting.md#slo-burn-rate-rapido"
+      - uid: atelie-p1-auditoria-adulterada
+        title: "Registros de auditoria alterados ou removidos"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "sum(increase(pg_stat_user_tables_n_tup_upd{job=\"postgres-exporter-audit\",relname=\"audit_log\"}[10m])) + sum(increase(pg_stat_user_tables_n_tup_del{job=\"postgres-exporter-audit\",relname=\"audit_log\"}[10m]))"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [0]}
+        noDataState: OK
+        execErrState: Error
+        for: 0m
+        isPaused: false
+        labels:
+          severity: P1
+          team: atelie
+          service: atelie-logs
+        annotations:
+          summary: "UPDATE/DELETE em audit_log (trilha append-only)"
+          description: "{{ $values.B.Value }} linhas de audit_log alteradas ou removidas nos últimos 10m."
+          dashboard: "/d/atelie-10"
+          runbook_url: "docs/alerting.md#auditoria-adulterada"
   - orgId: 1
     name: atelie-p2
     folder: "Ateliê Alertas"
@@ -735,6 +775,86 @@ groups:
           description: "Restam {{ $values.B.Value }} dia(s) de validade."
           dashboard: "/d/atelie-06"
           runbook_url: "docs/alerting.md#certificado-tls-expirando"
+      - uid: atelie-p2-banco-auditoria-indisponivel
+        title: "Banco de auditoria indisponível para o atelie-logs"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 300, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "min(atelie_audit_db_up{service_name=\"atelie-logs\"})"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: lt, params: [1]}
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        isPaused: false
+        labels:
+          severity: P2
+          team: atelie
+          service: atelie-logs
+        annotations:
+          summary: "atelie-logs não consegue executar SELECT 1 no banco de auditoria"
+          description: "Logs de auditoria não estão sendo gravados; mensagens se acumulam em logs.receiver.queue/DLQ."
+          dashboard: "/d/atelie-10"
+          runbook_url: "docs/alerting.md#banco-auditoria-indisponivel"
+      - uid: atelie-p2-dlq-auditoria-em-loop
+        title: "DLQ de auditoria reprocessando falhas em loop"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "sum(rate(atelie_audit_db_write_duration_seconds_count{service_name=\"atelie-logs\",queue=\"dlq\",outcome=~\"error|integrity_error\"}[5m]))"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [1]}
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        isPaused: false
+        labels:
+          severity: P2
+          team: atelie
+          service: atelie-logs
+        annotations:
+          summary: "Falhas contínuas ao gravar mensagens da logs.receiver.dlq"
+          description: "{{ $values.B.Value }} falhas/s na DLQ: mensagem que nunca será gravada volta para a fila (nack com requeue)."
+          dashboard: "/d/atelie-10"
+          runbook_url: "docs/alerting.md#dlq-auditoria-em-loop"
   - orgId: 1
     name: atelie-p3
     folder: "Ateliê Alertas"
@@ -900,3 +1020,43 @@ groups:
           description: "{{ $values.B.Value }} retries/s nos últimos 10m (contenção no carrinho)."
           dashboard: "/d/atelie-06"
           runbook_url: "docs/alerting.md#carrinho-retries-anormais"
+      - uid: atelie-p3-ingestao-auditoria-atrasada
+        title: "Atraso de ingestão da auditoria acima de 5 min"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange: {from: 600, to: 0}
+            datasourceUid: prometheus
+            model:
+              expr: "max(atelie_audit_db_ingestion_lag_5m_p95_seconds{job=\"postgres-exporter-audit\"})"
+              instant: true
+              range: false
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              type: reduce
+              expression: A
+              reducer: last
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              type: threshold
+              expression: B
+              refId: C
+              conditions:
+                - evaluator: {type: gt, params: [300]}
+        noDataState: OK
+        execErrState: Error
+        for: 10m
+        isPaused: false
+        labels:
+          severity: P3
+          team: atelie
+          service: atelie-logs
+        annotations:
+          summary: "p95 do atraso evento -> gravação acima de 5 min"
+          description: "p95 = {{ $values.B.Value }}s entre event_timestamp e ingested_at nos últimos 5m."
+          dashboard: "/d/atelie-10"
+          runbook_url: "docs/alerting.md#ingestao-auditoria-atrasada"

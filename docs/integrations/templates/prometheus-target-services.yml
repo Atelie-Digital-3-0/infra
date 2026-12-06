@@ -1,7 +1,8 @@
 # Copie para config/prometheus/targets/services.yml (repo atelie-observability).
 # Recarregado pelo Prometheus em até 30s. NÃO use para atelie-core/atelie-worker (via DNS).
+# atelie-logs (repo Audit, Python): porta de gerenciamento 8081, métricas em /metrics.
 - targets: ["atelie-logs:8081"]
   labels:
     service_name: atelie-logs
     env: dev
-    __metrics_path__: /actuator/prometheus
+    __metrics_path__: /metrics

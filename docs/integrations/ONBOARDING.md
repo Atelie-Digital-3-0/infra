@@ -123,11 +123,14 @@ Configuração Spring de referência: [`application-observability.yaml`](templat
 
 ### Auditoria: `atelie-logs`
 
-1. `OTEL_SERVICE_NAME=atelie-logs`.
-2. Consumo AMQP (spec §8.3): ler `traceparent`/`tracestate` dos headers, extrair o contexto e abrir span `CONSUMER` (`messaging.system=rabbitmq`, `messaging.destination.name=<fila>`, `messaging.operation.type=process`).
-3. Métricas `atelie.audit.ingested` e `atelie.audit.rejected` (labels `microservice`, `outcome`; sem `log_id`/`resource_id`).
-4. Logar falhas com `trace_id` e `log_id`, sem PII.
-5. Targets: copie os dois modelos `prometheus-target-*.yml` para `config/prometheus/targets/`.
+Implementado no repositório `Audit` (FastAPI + FastStream, Python):
+
+1. Suba com o override `docker-compose.observability.yaml` do `Audit`: o container entra na rede `atelie-observability-net` com alias `atelie-logs` e porta de gerenciamento `8081` (não publicada no host).
+2. Porta `8081`: `/metrics` (Prometheus), `/health/liveness` e `/health/readiness` (200 com `{"status":"UP"}` só se o banco de auditoria responde ao `SELECT 1`; 503 em até `HEALTH_DB_TIMEOUT_SECONDS`).
+3. Métricas `atelie_audit_ingested_total` e `atelie_audit_rejected_total` (labels `microservice`, `outcome`; sem `log_id`/`resource_id`), `atelie_audit_db_write_duration_seconds` (labels `queue`, `outcome`), `atelie_audit_db_up` e `atelie_audit_db_pool_*`.
+4. Targets: copie os dois modelos `prometheus-target-*.yml` para `config/prometheus/targets/` (`services.yml` e `blackbox-health.yml`).
+5. Banco de auditoria: `alembic upgrade head` (cria as views agregadas `obs_audit_*`) e `scripts/observability/setup-obs-monitor.sql` do `Audit` (usuário `obs_monitor` só com acesso às views); depois defina `AUDIT_POSTGRES_EXPORTER_DSN` nesta stack e suba o perfil `infra`/`full` (`postgres-exporter-audit`). Dashboard: **10 · Saúde do banco de auditoria**.
+6. Pendente (spec §8.3): span `CONSUMER` com `traceparent` dos headers AMQP e logs via OTLP.
 
 ### Frontend: `atelie-web` (Faro)
 

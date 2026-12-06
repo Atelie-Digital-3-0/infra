@@ -311,6 +311,29 @@ services:
     labels:
       com.atelie.observability.component: postgres-exporter
 
+  # Banco do serviço de auditoria (atelie-logs). Exporter separado para não misturar
+  # as queries do atelie-core e funcionar com o banco no mesmo Postgres ou em outro.
+  # Dashboard 10; pré-requisitos (views obs_audit_* e obs_monitor) no repositório Audit.
+  postgres-exporter-audit:
+    <<: *common
+    image: prometheuscommunity/postgres-exporter:v0.17.1
+    profiles: ["infra", "full"]
+    command:
+      - --extend.query-path=/etc/postgres-exporter/queries.yml
+    environment:
+      DATA_SOURCE_NAME: ${AUDIT_POSTGRES_EXPORTER_DSN:-postgresql://obs_monitor:change-me@postgres:5432/atelie_audit?sslmode=disable}
+    volumes:
+      - ./config/prometheus/queries/postgres-audit.yml:/etc/postgres-exporter/queries.yml:ro
+    expose:
+      - "9187"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9187/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    labels:
+      com.atelie.observability.component: postgres-exporter-audit
+
   redis-exporter:
     <<: *common
     image: oliver006/redis_exporter:v1.70.0

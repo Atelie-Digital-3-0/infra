@@ -206,6 +206,19 @@ services:
           memory: 32M
           cpus: "0.05"
 
+  postgres-exporter-audit:
+    restart: always
+    logging: *prod-logging
+    mem_limit: 64m
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+          cpus: "0.1"
+        reservations:
+          memory: 32M
+          cpus: "0.05"
+
   redis-exporter:
     restart: always
     logging: *prod-logging

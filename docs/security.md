@@ -77,7 +77,7 @@ Exemplos prontos: `docs/integrations/templates/gateway-nginx.conf`, `gateway-Cad
 ## 5. Gestão de segredos
 
 - `.env` nunca é versionado (`.gitignore`); `.env.example` só contém placeholders, e `scripts/validate.sh` (item `secrets`) falha se uma variável `*SECRET*`, `*PASSWORD*` ou `*TOKEN*` tiver valor diferente de vazio ou `change-me`.
-- Segredos de produção: `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_OIDC_CLIENT_SECRET`, `FARO_API_KEY`, `POSTGRES_EXPORTER_DSN` (senha do usuário `obs_monitor`, somente leitura), `REDIS_EXPORTER_PASSWORD` e webhooks/tokens de alerta (`ALERT_*`). Guarde-os em um cofre (ou no `.env` do servidor com `chmod 600`) e nunca em issues, logs ou imagens.
+- Segredos de produção: `GRAFANA_ADMIN_PASSWORD`, `GRAFANA_OIDC_CLIENT_SECRET`, `FARO_API_KEY`, `POSTGRES_EXPORTER_DSN` (senha do usuário `obs_monitor`, somente leitura), `AUDIT_POSTGRES_EXPORTER_DSN` (mesmo `obs_monitor` no banco de auditoria, só com SELECT nas views agregadas `obs_audit_*`), `REDIS_EXPORTER_PASSWORD` e webhooks/tokens de alerta (`ALERT_*`). Guarde-os em um cofre (ou no `.env` do servidor com `chmod 600`) e nunca em issues, logs ou imagens.
 - O `compose.prod.yaml` exige `GRAFANA_OIDC_CLIENT_SECRET` (falha se vazio). Troque `change-me` antes de subir.
 - O `.env` copiado de `.env.example` traz valores de dev (retenção 7d, `OTELCOL_CONFIG=otel-collector.dev.yaml`, `OTELCOL_MEMORY_LIMIT_MIB=200`). Em prod, remova ou ajuste essas linhas para que os defaults do override valham (ver README, seção Produção).
 - Rotação: troque o segredo no `.env` e recrie só o serviço afetado (`docker compose up -d grafana`). Para o client OIDC, rotacione primeiro no Keycloak.

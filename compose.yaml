@@ -18,6 +18,9 @@ networks:
   atelie-observability-net:
     name: atelie-observability-net # nome fixo, sem prefixo de projeto: outros repositórios entram como external
     driver: bridge
+  atelie-app:
+    name: atelie_default
+    external: true
 
 volumes:
   prometheus-data:
@@ -128,17 +131,21 @@ services:
   grafana:
     <<: *common
     image: grafana/grafana:12.0.0
+    # O acesso administrativo local continua funcionando mesmo após recriar
+    # Nginx/Keycloak usando somente o compose principal do aplicativo.
+    networks: [atelie-observability-net, atelie-app]
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me}
       GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3000}
+      GF_SERVER_SERVE_FROM_SUB_PATH: ${GRAFANA_SERVE_FROM_SUB_PATH:-false}
       # Repassadas para grafana.ini e provisioning (via $__env).
       GRAFANA_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3000}
-      GRAFANA_OIDC_ENABLED: ${GRAFANA_OIDC_ENABLED:-false}
-      GRAFANA_OIDC_CLIENT_ID: ${GRAFANA_OIDC_CLIENT_ID:-atelie-observability}
+      GRAFANA_OIDC_ENABLED: ${GRAFANA_OIDC_ENABLED:-true}
+      GRAFANA_OIDC_CLIENT_ID: ${GRAFANA_OIDC_CLIENT_ID:-atelie-web}
       GRAFANA_OIDC_CLIENT_SECRET: ${GRAFANA_OIDC_CLIENT_SECRET:-}
       KEYCLOAK_URL: ${KEYCLOAK_URL:-http://keycloak:8080}
-      KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8080}
+      KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}
       KEYCLOAK_REALM: ${KEYCLOAK_REALM:-atelie}
       ALERT_SMTP_HOST: ${ALERT_SMTP_HOST:-}
       ALERT_SMTP_FROM: ${ALERT_SMTP_FROM:-}

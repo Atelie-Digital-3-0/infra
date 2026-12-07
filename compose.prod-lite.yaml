@@ -38,10 +38,12 @@ services:
     restart: always
 
   grafana:
+    networks: !override [atelie-observability-net]
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "false"
-      GF_AUTH_BASIC_ENABLED: "true"
-      GF_AUTH_DISABLE_LOGIN_FORM: "false"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GRAFANA_OIDC_ENABLED: "true"
     # Tempo e opcional (profile tracing): nao pode ser dependencia obrigatoria.
     depends_on: !override
       prometheus:

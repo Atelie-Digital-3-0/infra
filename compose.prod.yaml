@@ -113,6 +113,7 @@ services:
       PYROSCOPE_RETENTION_PERIOD: ${PYROSCOPE_RETENTION_PERIOD:-720h}
 
   grafana:
+    networks: !override [atelie-observability-net]
     restart: always
     logging: *prod-logging
     mem_limit: 512m
@@ -129,9 +130,9 @@ services:
       GF_AUTH_DISABLE_LOGIN_FORM: ${GRAFANA_DISABLE_LOGIN_FORM:-true}
       GF_AUTH_BASIC_ENABLED: "false"
       GF_SERVER_ENFORCE_DOMAIN: "true"
-      # OIDC obrigatório em prod: falha cedo se o secret do client não estiver definido.
+      # Cliente público atelie-web usa PKCE e não possui secret.
       GRAFANA_OIDC_ENABLED: "true"
-      GRAFANA_OIDC_CLIENT_SECRET: ${GRAFANA_OIDC_CLIENT_SECRET:?defina o secret do client OIDC}
+      GRAFANA_OIDC_CLIENT_SECRET: ${GRAFANA_OIDC_CLIENT_SECRET:-}
     # Apenas loopback, para o proxy reverso local.
     ports: !override
       - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"

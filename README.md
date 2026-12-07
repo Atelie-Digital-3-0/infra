@@ -91,17 +91,28 @@ Microserviço central de observabilidade do ecossistema Ateliê Digital: stack D
 
 ### 2. Modo Desenvolvimento Local (alternativa para ambiente local)
 
-1. Suba a observabilidade completa com os alvos de dev ativados:
-   ```bash
-   make env && make targets-dev && make up-full && make smoke
-   ```
-2. Em seguida, suba a infraestrutura + `atelie-core` no `../Atelie-Digital`:
+1. Suba o aplicativo para criar `atelie_default`:
    ```bash
    cd ../Atelie-Digital
-   docker compose -f compose.yaml -f compose.observability.yaml --profile app up -d --build
+   docker compose up -d --build
+   ```
+2. Suba a observabilidade com os alvos de dev:
+   ```bash
+   cd ../observability
+   make env && make targets-dev && make up-full
+   ```
+3. Conecte o aplicativo à rede de métricas e confira os alvos:
+   ```bash
+   cd ../Atelie-Digital
+   docker compose -f compose.yaml -f compose.observability.yaml up -d --no-build
+   cd ../observability
+   make smoke
    ```
 
-Grafana local em http://127.0.0.1:3000 (usuário `admin`, senha de `GRAFANA_ADMIN_PASSWORD` no `.env`; padrão `change-me`). Rode `make help` para ver todos os alvos.
+No desenvolvimento local, suba primeiro `../Atelie-Digital` para criar a rede
+`atelie_default`, usada pelo Grafana para acessar o Keycloak e pelo Nginx para
+acessar o Grafana. Abra o painel em http://localhost/grafana/ e entre com um
+usuário do Keycloak que tenha a role `ADMIN`. Rode `make help` para ver os alvos.
 
 ## Status dos Dashboards
 

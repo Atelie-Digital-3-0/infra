@@ -1,0 +1,18 @@
+# Copie para targets/blackbox-tcp.yml para ativar (o Prometheus recarrega em até 30s).
+# Alvo = host:porta (módulo tcp_connect).
+# - targets: ["postgres:5432"]
+#   labels:
+#     service_name: postgres
+#     env: dev
+# - targets: ["redis:6379"]
+#   labels:
+#     service_name: redis
+#     env: dev
+# - targets: ["rabbitmq:5672"]
+#   labels:
+#     service_name: rabbitmq
+#     env: dev
+# - targets: ["minio:9000"]
+#   labels:
+#     service_name: minio
+#     env: dev

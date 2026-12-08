@@ -1,0 +1,218 @@
+# Collector OTel PROD (contrib 0.123.0) - mesma ingestao e redacao LGPD do dev.
+#
+# Diferencas em relacao ao dev (otel-collector.dev.yaml):
+#  - CORS removido do receiver OTLP/HTTP: em prod o front envia RUM ao
+#    Alloy/Faro, nunca direto ao collector.
+#  - memory_limiter dimensionado para o limite de 512 MiB do container
+#    (plano 7.2): limit_mib via env (default 400), spike 80.
+#  - tail_sampling no pipeline de traces (antes do batch): 100% de erros,
+#    5xx, latencia > 1500ms, rotas criticas e messaging/jobs; 15% do resto.
+#  - debug exporter ausente; logs internos do collector em nivel warn.
+#
+# Campos mascarados/removidos (plano 6.2, spec 5.2):
+#  - REMOVIDOS (chaves, case-insensitive): authorization, cookie, set-cookie,
+#    x-webhook-secret, x-webhook-signature (e http.request.header.<essas>) e
+#    qualquer chave contendo token, secret, password, api_key, apikey.
+#    Vale para atributos de span, evento de span, log e datapoint.
+#  - MASCARADOS (valores): CPF, CNPJ, e-mail, Bearer token, JWT solto em
+#    corpo de log (string), atributos de log, atributos de span e
+#    exception.message de eventos de span. span.name NAO e alterado.
+#
+# ATENCAO: a responsabilidade primaria de nao vazar PII e da APLICACAO
+# (spec 5.2). Esta redacao e rede de seguranca, nao licenca para logar PII.
+#
+# ATENCAO tail_sampling: exige que TODOS os spans de um trace cheguem a MESMA
+# instancia do collector. Ok com 1 replica; para escalar, usar um collector
+# na frente com loadbalancing exporter (routing_key: traceID).
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # Container de 512 MiB: limit 400 (default sugerido do env) deixa folga p/ runtime;
+  # spike 80 (~20% do limite). Ajustar junto com o mem_limit do compose.
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: ${env:OTELCOL_MEMORY_LIMIT_MIB}
+    spike_limit_mib: 80
+
+  # Politicas em OR: basta uma casar para o trace ser mantido.
+  # decision_wait 10s cobre traces longos (checkout/webhook) antes da decisao.
+  tail_sampling:
+    decision_wait: 10s
+    num_traces: 50000
+    expected_new_traces_per_sec: 100
+    policies:
+      - name: errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: http_5xx
+        type: numeric_attribute
+        numeric_attribute:
+          key: http.response.status_code
+          min_value: 500
+          max_value: 599
+      - name: latency
+        type: latency
+        latency:
+          threshold_ms: 1500
+      - name: critical_routes
+        type: string_attribute
+        string_attribute:
+          key: http.route
+          enabled_regex_matching: true
+          values:
+            - /api/orders/checkouts.*
+            - /api/orders/webhooks.*
+            - /api/accounts/webhooks.*
+            - /api/accounts/stores/.*/withdrawals.*
+      # Jobs/mensageria: spans CONSUMER/PRODUCER ou qualquer span com messaging.system
+      - name: messaging_jobs
+        type: ottl_condition
+        ottl_condition:
+          error_mode: ignore
+          span:
+            - 'kind == SPAN_KIND_CONSUMER or kind == SPAN_KIND_PRODUCER or attributes["messaging.system"] != nil'
+      - name: baseline_15pct
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: 15
+
+  # insert: so preenche se ausente, nunca sobrescreve o que a aplicacao enviou
+  resource/defaults:
+    attributes:
+      - key: service.namespace
+        value: atelie-digital
+        action: insert
+      - key: deployment.environment.name
+        value: ${env:OBS_ENV}
+        action: insert
+
+  # Espelha o nome legado deployment.environment (usado por dashboards) quando ausente
+  transform/env-mirror:
+    error_mode: ignore
+    trace_statements:
+      - context: resource
+        statements:
+          - 'set(attributes["deployment.environment"], attributes["deployment.environment.name"]) where attributes["deployment.environment"] == nil and attributes["deployment.environment.name"] != nil'
+    metric_statements:
+      - context: resource
+        statements:
+          - 'set(attributes["deployment.environment"], attributes["deployment.environment.name"]) where attributes["deployment.environment"] == nil and attributes["deployment.environment.name"] != nil'
+    log_statements:
+      - context: resource
+        statements:
+          - 'set(attributes["deployment.environment"], attributes["deployment.environment.name"]) where attributes["deployment.environment"] == nil and attributes["deployment.environment.name"] != nil'
+
+  # Remove chaves sensiveis por regex (case-insensitive)
+  transform/strip-sensitive:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          - 'delete_matching_keys(attributes, "(?i)((^|\\.)(authorization|cookie|set-cookie|x-webhook-secret|x-webhook-signature)$|token|secret|password|api_key|apikey)")'
+      - context: spanevent
+        statements:
+          - 'delete_matching_keys(attributes, "(?i)((^|\\.)(authorization|cookie|set-cookie|x-webhook-secret|x-webhook-signature)$|token|secret|password|api_key|apikey)")'
+    metric_statements:
+      - context: datapoint
+        statements:
+          - 'delete_matching_keys(attributes, "(?i)((^|\\.)(authorization|cookie|set-cookie|x-webhook-secret|x-webhook-signature)$|token|secret|password|api_key|apikey)")'
+    log_statements:
+      - context: log
+        statements:
+          - 'delete_matching_keys(attributes, "(?i)((^|\\.)(authorization|cookie|set-cookie|x-webhook-secret|x-webhook-signature)$|token|secret|password|api_key|apikey)")'
+
+  # Mascara valores. Ordem: bearer/jwt/email antes de CNPJ, e CNPJ antes de CPF
+  # (CNPJ contem sequencias que casariam parcialmente com CPF).
+  # trace_id/span_id (hex 32/16) nao casam: \b exige fronteira e hex tem letras.
+  transform/lgpd:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          - 'replace_all_patterns(attributes, "value", "(?i)bearer\\s+[A-Za-z0-9\\-._~+/]+=*", "Bearer [redacted]")'
+          - 'replace_all_patterns(attributes, "value", "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+", "[jwt-redacted]")'
+          - 'replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[email-redacted]")'
+          - 'replace_all_patterns(attributes, "value", "\\b\\d{2}\\.?\\d{3}\\.?\\d{3}/?\\d{4}-?\\d{2}\\b", "**.***.***/****-**")'
+          - 'replace_all_patterns(attributes, "value", "\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b", "***.***.***-**")'
+      - context: spanevent
+        statements:
+          - 'replace_pattern(attributes["exception.message"], "(?i)bearer\\s+[A-Za-z0-9\\-._~+/]+=*", "Bearer [redacted]") where attributes["exception.message"] != nil'
+          - 'replace_all_patterns(attributes, "value", "(?i)bearer\\s+[A-Za-z0-9\\-._~+/]+=*", "Bearer [redacted]")'
+          - 'replace_pattern(attributes["exception.message"], "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+", "[jwt-redacted]") where attributes["exception.message"] != nil'
+          - 'replace_all_patterns(attributes, "value", "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+", "[jwt-redacted]")'
+          - 'replace_pattern(attributes["exception.message"], "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[email-redacted]") where attributes["exception.message"] != nil'
+          - 'replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[email-redacted]")'
+          - 'replace_pattern(attributes["exception.message"], "\\b\\d{2}\\.?\\d{3}\\.?\\d{3}/?\\d{4}-?\\d{2}\\b", "**.***.***/****-**") where attributes["exception.message"] != nil'
+          - 'replace_all_patterns(attributes, "value", "\\b\\d{2}\\.?\\d{3}\\.?\\d{3}/?\\d{4}-?\\d{2}\\b", "**.***.***/****-**")'
+          - 'replace_pattern(attributes["exception.message"], "\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b", "***.***.***-**") where attributes["exception.message"] != nil'
+          - 'replace_all_patterns(attributes, "value", "\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b", "***.***.***-**")'
+    log_statements:
+      - context: log
+        statements:
+          - 'replace_pattern(body, "(?i)bearer\\s+[A-Za-z0-9\\-._~+/]+=*", "Bearer [redacted]") where IsString(body)'
+          - 'replace_all_patterns(attributes, "value", "(?i)bearer\\s+[A-Za-z0-9\\-._~+/]+=*", "Bearer [redacted]")'
+          - 'replace_pattern(body, "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+", "[jwt-redacted]") where IsString(body)'
+          - 'replace_all_patterns(attributes, "value", "eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+", "[jwt-redacted]")'
+          - 'replace_pattern(body, "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[email-redacted]") where IsString(body)'
+          - 'replace_all_patterns(attributes, "value", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}", "[email-redacted]")'
+          - 'replace_pattern(body, "\\b\\d{2}\\.?\\d{3}\\.?\\d{3}/?\\d{4}-?\\d{2}\\b", "**.***.***/****-**") where IsString(body)'
+          - 'replace_all_patterns(attributes, "value", "\\b\\d{2}\\.?\\d{3}\\.?\\d{3}/?\\d{4}-?\\d{2}\\b", "**.***.***/****-**")'
+          - 'replace_pattern(body, "\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b", "***.***.***-**") where IsString(body)'
+          - 'replace_all_patterns(attributes, "value", "\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b", "***.***.***-**")'
+
+  batch:
+    send_batch_size: 8192
+    timeout: 2s
+
+exporters:
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+  # Loki 3 ingere OTLP nativo (o exporter `loki` e deprecado)
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp
+  prometheusremotewrite:
+    endpoint: http://prometheus:9090/api/v1/write
+    # desligado por cardinalidade: resource attrs vao via target_info
+    resource_to_telemetry_conversion:
+      enabled: false
+    add_metric_suffixes: true
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/defaults, transform/env-mirror, transform/strip-sensitive, transform/lgpd, tail_sampling, batch]
+      exporters: [otlp/tempo]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/defaults, transform/env-mirror, transform/strip-sensitive, batch]
+      exporters: [prometheusremotewrite]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource/defaults, transform/env-mirror, transform/strip-sensitive, transform/lgpd, batch]
+      exporters: [otlphttp/loki]
+  telemetry:
+    logs:
+      level: warn
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888

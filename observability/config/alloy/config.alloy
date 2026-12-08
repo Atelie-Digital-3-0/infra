@@ -1,0 +1,160 @@
+// Grafana Alloy v1.8.2 — Faro RUM (frontend) + logs stdout de infraestrutura (opt-in).
+
+// ---------------------------------------------------------------
+// 1. Receptor Faro RUM (atelie-web)
+// ---------------------------------------------------------------
+faro.receiver "atelie_web" {
+	server {
+		listen_address           = "0.0.0.0"
+		listen_port              = 12347
+		cors_allowed_origins     = [sys.env("ATELIE_WEB_ORIGIN")]
+		api_key                  = sys.env("FARO_API_KEY")
+		max_allowed_payload_size = "5MiB"
+
+		rate_limiting {
+			enabled    = true
+			rate       = 50
+			burst_size = 100
+		}
+	}
+
+	output {
+		logs = [loki.process.faro.receiver]
+		// Traces do front passam pelo collector (e nao direto ao Tempo) para
+		// receber a redacao LGPD centralizada (plano 6.2).
+		traces = [otelcol.exporter.otlp.collector.input]
+	}
+}
+
+otelcol.exporter.otlp "collector" {
+	client {
+		endpoint = "otel-collector:4317"
+
+		tls {
+			insecure = true
+		}
+	}
+}
+
+// ---------------------------------------------------------------
+// 2. Logs Faro -> Loki (labels de baixa cardinalidade + redacao LGPD)
+// ---------------------------------------------------------------
+loki.process "faro" {
+	// Labels fixos e de baixa cardinalidade; nada de usuario/URL como label.
+	stage.static_labels {
+		values = {
+			service_name      = "atelie-web",
+			service_namespace = "atelie-digital",
+			source            = "faro",
+		}
+	}
+
+	// Defesa em profundidade (plano 6.2 camada 3): mesmos padroes do collector.
+	// Ordem: bearer/jwt/email antes de CNPJ; CNPJ antes de CPF.
+	stage.replace {
+		expression = "(?i)(bearer\\s+[A-Za-z0-9\\-._~+/]+=*)"
+		replace    = "Bearer [redacted]"
+	}
+
+	stage.replace {
+		expression = "(eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)"
+		replace    = "[jwt-redacted]"
+	}
+
+	stage.replace {
+		expression = "([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})"
+		replace    = "[email-redacted]"
+	}
+
+	stage.replace {
+		expression = "(\\b\\d{2}\\.?\\d{3}\\.?\\d{3}/?\\d{4}-?\\d{2}\\b)"
+		replace    = "**.***.***/****-**"
+	}
+
+	stage.replace {
+		expression = "(\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b)"
+		replace    = "***.***.***-**"
+	}
+
+	forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}
+
+// ---------------------------------------------------------------
+// 3. stdout de containers (fallback, spec 8) — OPT-IN explicito
+// ---------------------------------------------------------------
+// Somente containers com o label com.atelie.observability.logs=stdout sao
+// coletados, para nao duplicar logs de quem ja exporta via OTLP.
+discovery.docker "containers" {
+	host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "stdout" {
+	targets = discovery.docker.containers.targets
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_atelie_observability_logs"]
+		regex         = "stdout"
+		action        = "keep"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		target_label  = "service_name"
+	}
+}
+
+loki.source.docker "stdout" {
+	host       = "unix:///var/run/docker.sock"
+	targets    = discovery.relabel.stdout.output
+	labels     = {source = "docker-stdout"}
+	forward_to = [loki.process.stdout.receiver]
+}
+
+loki.process "stdout" {
+	// JSON opcional: se a linha nao for JSON, o stage e ignorado.
+	stage.json {
+		expressions = {level = "level", trace_id = "trace_id"}
+	}
+
+	// level tem cardinalidade baixa -> label; trace_id e alta -> structured metadata.
+	stage.labels {
+		values = {level = ""}
+	}
+
+	stage.structured_metadata {
+		values = {trace_id = ""}
+	}
+
+	stage.replace {
+		expression = "(?i)(bearer\\s+[A-Za-z0-9\\-._~+/]+=*)"
+		replace    = "Bearer [redacted]"
+	}
+
+	stage.replace {
+		expression = "(eyJ[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+)"
+		replace    = "[jwt-redacted]"
+	}
+
+	stage.replace {
+		expression = "([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})"
+		replace    = "[email-redacted]"
+	}
+
+	stage.replace {
+		expression = "(\\b\\d{2}\\.?\\d{3}\\.?\\d{3}/?\\d{4}-?\\d{2}\\b)"
+		replace    = "**.***.***/****-**"
+	}
+
+	stage.replace {
+		expression = "(\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b)"
+		replace    = "***.***.***-**"
+	}
+
+	forward_to = [loki.write.default.receiver]
+}

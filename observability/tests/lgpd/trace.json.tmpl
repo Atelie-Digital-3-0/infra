@@ -1,0 +1,35 @@
+{
+  "resourceSpans": [{
+    "resource": {"attributes": [
+      {"key": "service.name", "value": {"stringValue": "lgpd-test"}},
+      {"key": "service.namespace", "value": {"stringValue": "atelie-digital"}},
+      {"key": "deployment.environment.name", "value": {"stringValue": "dev"}},
+      {"key": "service.instance.id", "value": {"stringValue": "lgpd-1"}}
+    ]},
+    "scopeSpans": [{
+      "scope": {"name": "lgpd-test"},
+      "spans": [{
+        "traceId": "__TRACE_ID__",
+        "spanId": "__SPAN_ID__",
+        "name": "lgpd-test-span",
+        "kind": 2,
+        "startTimeUnixNano": "__TS__",
+        "endTimeUnixNano": "__TS_END__",
+        "attributes": [
+          {"key": "http.request.header.authorization", "value": {"stringValue": "Bearer eyFAKE.TOKEN.123"}},
+          {"key": "enduser.email", "value": {"stringValue": "fulano@example.com"}},
+          {"key": "checkout_id", "value": {"stringValue": "3f8a1c2e-7b4d-4e6a-9c15-0d2b8e7f4a61"}}
+        ],
+        "events": [{
+          "timeUnixNano": "__TS__",
+          "name": "exception",
+          "attributes": [
+            {"key": "exception.type", "value": {"stringValue": "IllegalStateException"}},
+            {"key": "exception.message", "value": {"stringValue": "falha para CPF 123.456.789-09"}}
+          ]
+        }],
+        "status": {"code": 2, "message": "erro"}
+      }]
+    }]
+  }]
+}

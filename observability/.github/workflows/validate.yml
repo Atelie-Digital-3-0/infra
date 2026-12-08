@@ -1,0 +1,54 @@
+name: validate
+
+on:
+  push:
+  pull_request:
+
+# Um run por ref; pushes novos cancelam o anterior.
+concurrency:
+  group: validate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar .env
+        run: cp .env.example .env
+      - name: Validação estática
+        run: scripts/validate.sh
+
+  smoke:
+    needs: static
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar .env
+        run: cp .env.example .env
+      # Exporters de infra (cadvisor/node/postgres/redis) não funcionam em runner;
+      # rum (alloy) entra desde a S5 (config/alloy/config.alloy existe).
+      - name: Subir stack (core + profiling + rum)
+        run: docker compose --profile profiling --profile rum up -d
+      - name: Aguardar inicialização
+        run: sleep 30
+      - name: Smoke test
+        run: scripts/smoke-test.sh --json
+      - name: Coletar logs em caso de falha
+        if: failure()
+        run: docker compose --profile profiling --profile rum logs --no-color > compose-logs.txt
+      - name: Publicar logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-logs
+          path: compose-logs.txt
+          if-no-files-found: ignore
+      - name: Derrubar stack
+        if: always()
+        run: docker compose --profile profiling --profile rum down -v

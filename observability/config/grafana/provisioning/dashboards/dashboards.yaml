@@ -1,0 +1,15 @@
+# Provider de dashboards: JSONs versionados em json/, somente leitura na UI
+# (allowUiUpdates=false) para que o Git seja a fonte da verdade.
+apiVersion: 1
+providers:
+  - name: atelie
+    orgId: 1
+    folder: "Ateliê Digital"
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /etc/grafana/provisioning/dashboards/json
+      # Pasta definida acima, não pela estrutura de diretórios.
+      foldersFromFilesStructure: false

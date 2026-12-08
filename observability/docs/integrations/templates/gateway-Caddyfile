@@ -1,0 +1,13 @@
+# atelie-gateway (Caddy): tracing OTLP via variáveis OTEL_* + bloqueio de /actuator.
+# `tracing` é diretiva HTTP (não opção global): exporta spans para OTEL_EXPORTER_OTLP_ENDPOINT
+# (ex.: http://otel-collector:4317) com OTEL_SERVICE_NAME=atelie-gateway.
+:80 {
+	tracing {
+		span gateway
+	}
+	@actuator path /actuator*
+	respond @actuator 404
+	handle /api/* {
+		reverse_proxy atelie-core:8080
+	}
+}

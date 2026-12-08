@@ -1,0 +1,30 @@
+# atelie-worker escalável: cada réplica tem hostname próprio => service.instance.id distinto.
+# Escale com: docker compose up -d --scale atelie-worker=N  (sem container_name fixo!)
+services:
+  atelie-worker:
+    image: atelie-worker:dev
+    networks: [default, atelie-observability-net]
+    environment:
+      OTEL_SERVICE_NAME: atelie-worker
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_PROPAGATORS: tracecontext,baggage
+      PYROSCOPE_ENABLED: "true"
+      PYROSCOPE_APPLICATION_NAME: atelie-worker
+      PYROSCOPE_SERVER_ADDRESS: http://pyroscope:4040
+      MANAGEMENT_SERVER_PORT: "8081"
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        export OTEL_RESOURCE_ATTRIBUTES="service.namespace=atelie-digital,service.version=${APP_VERSION:-0.0.1-SNAPSHOT},deployment.environment.name=${OBS_ENV:-dev},deployment.environment=${OBS_ENV:-dev},service.instance.id=$$(hostname)";
+        exec java -javaagent:/opt/agents/opentelemetry-javaagent.jar -javaagent:/opt/agents/pyroscope.jar -jar /app/app.jar
+    deploy:
+      replicas: 1
+
+networks:
+  atelie-observability-net:
+    external: true

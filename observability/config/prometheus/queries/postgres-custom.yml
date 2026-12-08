@@ -1,0 +1,71 @@
+# Queries customizadas do postgres_exporter (--extend.query-path).
+# Backlog de tabelas de eventos do atelie-core. Labels apenas de baixa cardinalidade
+# (status); nunca IDs (spec 6.2). Requer GRANT SELECT para obs_monitor nas 3 tabelas.
+# Nomes de colunas confirmados no plano apenas para integration.outbox_event (status);
+# o restante segue convenção plausível (status, created_at).
+# Métrica = <namespace>_<coluna>: atelie_outbox + events -> atelie_outbox_events (nome
+# usado por recording rules e dashboards); idem atelie_webhook_events e atelie_withdrawal_events.
+
+atelie_outbox:
+  # Status do plano: PENDING, PROCESSING, PROCESSED, DEAD.
+  query: |
+    SELECT status, COUNT(*)::float8 AS events
+    FROM integration.outbox_event
+    GROUP BY status
+  master: true
+  cache_seconds: 15
+  metrics:
+    - status:
+        usage: "LABEL"
+        description: "Status do evento na outbox"
+    - events:
+        usage: "GAUGE"
+        description: "Quantidade de eventos por status"
+
+atelie_outbox_oldest_pending:
+  # Idade do evento PENDING mais antigo; 0 quando não há pendentes.
+  # created_at: CONFIRMAR NO SCHEMA DO atelie-core
+  query: |
+    SELECT COALESCE(EXTRACT(EPOCH FROM (now() - MIN(created_at))), 0)::float8 AS age_seconds
+    FROM integration.outbox_event
+    WHERE status = 'PENDING'
+  master: true
+  cache_seconds: 15
+  metrics:
+    - age_seconds:
+        usage: "GAUGE"
+        description: "Idade em segundos do evento PENDING mais antigo da outbox"
+
+atelie_webhook:
+  # orders.webhook_events (V12) controla processamento via processed_at (NULL = pendente).
+  query: |
+    SELECT CASE WHEN processed_at IS NULL THEN 'PENDING' ELSE 'PROCESSED' END AS status,
+           COUNT(*)::float8 AS events
+    FROM orders.webhook_events
+    GROUP BY 1
+  master: true
+  cache_seconds: 15
+  metrics:
+    - status:
+        usage: "LABEL"
+        description: "Status derivado do evento de webhook de pagamento"
+    - events:
+        usage: "GAUGE"
+        description: "Quantidade de eventos de webhook por status"
+
+atelie_withdrawal:
+  # accounts.withdrawal_events (V14) controla processamento via processed_at (NULL = pendente).
+  query: |
+    SELECT CASE WHEN processed_at IS NULL THEN 'PENDING' ELSE 'PROCESSED' END AS status,
+           COUNT(*)::float8 AS events
+    FROM accounts.withdrawal_events
+    GROUP BY 1
+  master: true
+  cache_seconds: 15
+  metrics:
+    - status:
+        usage: "LABEL"
+        description: "Status derivado do evento de webhook de saque"
+    - events:
+        usage: "GAUGE"
+        description: "Quantidade de eventos de saque por status"

@@ -1,0 +1,24 @@
+# Segredos e configuração local
+.env
+*.local.*
+
+# Resultados de teste de carga (mantém o .gitkeep)
+load-tests/results/*
+!load-tests/results/.gitkeep
+
+# Targets reais criados na integração (versionar só os .example)
+config/prometheus/targets/*.yml
+!config/prometheus/targets/*.yml.example
+
+# Backups gerados por scripts/backup-configs.sh
+backups/
+
+# Estado do executor de batch
+.claude/batch-runs/
+
+# SO / IDE
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo

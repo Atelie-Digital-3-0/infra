@@ -1,0 +1,40 @@
+name: atelie-audit
+
+services:
+  log_service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: atelie-audit:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: ${AUDIT_DATABASE_URL:?configure AUDIT_DATABASE_URL in audit/.env}
+      MESSAGING_URL: ${MESSAGING_URL:?configure MESSAGING_URL in audit/.env}
+      KEYCLOAK_INTERNAL_BASE_URL: http://keycloak:8080
+      MANAGEMENT_ENABLED: "true"
+      MANAGEMENT_PORT: "8081"
+      OTEL_SERVICE_NAME: atelie-logs
+    expose: ["8000", "8081"]
+    ports:
+      - "127.0.0.1:${AUDIT_LOCAL_PORT:-8005}:8000"
+    healthcheck:
+      test:
+        ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/health/readiness', timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    networks:
+      atelie-shared:
+        aliases: [atelie-audit]
+      atelie-observability-net:
+        aliases: [atelie-logs]
+
+networks:
+  atelie-shared:
+    name: atelie-shared
+    external: true
+  atelie-observability-net:
+    name: atelie-observability-net
+    external: true

@@ -1,0 +1,28 @@
+# Template genérico: conecta qualquer serviço à rede da stack de observabilidade.
+# A rede é criada pelo compose do atelie-observability (nome fixo); aqui só a referenciamos.
+services:
+  meu-servico:
+    image: meu-servico:dev
+    networks: [default, atelie-observability-net]
+    environment:
+      OTEL_SERVICE_NAME: atelie-meu-servico        # nome canônico (spec §2)
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_PROPAGATORS: tracecontext,baggage
+    # service.instance.id precisa vir do hostname do container (distingue réplicas).
+    # "$$" evita a interpolação do compose; o shell do container resolve $(hostname).
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        export OTEL_RESOURCE_ATTRIBUTES="service.namespace=atelie-digital,service.version=${APP_VERSION:-0.0.1-SNAPSHOT},deployment.environment.name=${OBS_ENV:-dev},deployment.environment=${OBS_ENV:-dev},service.instance.id=$$(hostname)";
+        exec "$$@"
+      - --
+    command: ["./meu-servico"]
+
+networks:
+  atelie-observability-net:
+    external: true

@@ -1,0 +1,25 @@
+# atelie-gateway (Traefik v3): tracing OTLP + bloqueio de /actuator.
+tracing:
+  serviceName: atelie-gateway
+  otlp:
+    grpc:
+      endpoint: otel-collector:4317
+      insecure: true
+http:
+  routers:
+    api:
+      rule: PathPrefix(`/api`)
+      service: atelie-core
+    actuator-block:
+      rule: PathPrefix(`/actuator`)
+      service: noop@internal
+      middlewares: [deny]
+  middlewares:
+    deny:
+      ipAllowList:
+        sourceRange: ["127.0.0.1/32"]
+  services:
+    atelie-core:
+      loadBalancer:
+        servers:
+          - url: http://atelie-core:8080

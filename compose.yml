@@ -1,32 +1,63 @@
 name: atelie
 
+include:
+  - path: ./audit/compose.yml
+    project_directory: ./audit
+    env_file: ./audit/.env
+  - path:
+      - ./observability/compose.yaml
+      - ./observability/compose.local.full.yaml
+    project_directory: ./observability
+    env_file: ./observability/.env
+
 services:
   postgres:
     image: postgres:16.9
     restart: unless-stopped
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-atelie}
-      POSTGRES_USER: ${POSTGRES_USER:-atelie}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?configure POSTGRES_PASSWORD}
-      AUDIT_DATABASE: ${AUDIT_DATABASE:-atelie_audit}
+      POSTGRES_DB: ${DATABASE_NAME:-atelie}
+      POSTGRES_USER: ${DATABASE_USERNAME:-atelie}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?configure DATABASE_PASSWORD}
+      AUDIT_DATABASE: ${AUDIT_DATABASE:-mydatabase}
+      AUDIT_DATABASE_USERNAME: ${AUDIT_DATABASE_USERNAME:?configure AUDIT_DATABASE_USERNAME}
+      AUDIT_DATABASE_PASSWORD: ${AUDIT_DATABASE_PASSWORD:?configure AUDIT_DATABASE_PASSWORD}
+      OBS_MONITOR_PASSWORD: ${OBS_MONITOR_PASSWORD:?configure OBS_MONITOR_PASSWORD}
     ports:
-      - "${POSTGRES_PORT:-5433}:5432"
+      - "${DATABASE_PORT:-5433}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./postgres/init-databases.sh:/docker-entrypoint-initdb.d/10-init-databases.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 12
     networks: [atelie-shared, atelie-observability-net]
 
+  postgres-monitor-init:
+    image: postgres:16.9
+    restart: on-failure
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/scripts/wait-and-apply-observability.sh"]
+    environment:
+      PGDATABASE: ${DATABASE_NAME:-atelie}
+      PGUSER: ${DATABASE_USERNAME:-atelie}
+      PGPASSWORD: ${DATABASE_PASSWORD:?configure DATABASE_PASSWORD}
+      OBS_MONITOR_PASSWORD: ${OBS_MONITOR_PASSWORD:?configure OBS_MONITOR_PASSWORD}
+    volumes:
+      - ./postgres/observability-core.sql:/scripts/observability-core.sql:ro
+      - ./postgres/wait-and-apply-observability.sh:/scripts/wait-and-apply-observability.sh:ro
+    networks: [atelie-shared]
+
   redis:
     image: redis:7.4.2-alpine
     restart: unless-stopped
-    command: ["sh", "-c", "exec redis-server --appendonly yes $${REDISCLI_AUTH:+--requirepass \"$$REDISCLI_AUTH\"}"]
+    command: ["sh", "-c", "if [ -n \"$${REDIS_PASSWORD}\" ]; then exec redis-server --appendonly yes --requirepass \"$${REDIS_PASSWORD}\"; else exec redis-server --appendonly yes; fi"]
     environment:
-      REDISCLI_AUTH: ${REDIS_PASSWORD:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     ports:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
@@ -43,7 +74,7 @@ services:
     hostname: atelie-rabbitmq
     restart: unless-stopped
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-atelie}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-atelie}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?configure RABBITMQ_PASSWORD}
       RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-/}
     ports:
@@ -59,6 +90,24 @@ services:
       start_period: 20s
     networks: [atelie-shared, atelie-observability-net]
 
+  rabbitmq-auth-init:
+    image: python:3.13.2-alpine
+    restart: on-failure
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    command: ["python", "/scripts/init-users.py"]
+    environment:
+      RABBITMQ_MANAGEMENT_URL: http://rabbitmq:15672/api
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:-atelie}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?configure RABBITMQ_PASSWORD}
+      AUDIT_RABBITMQ_USERNAME: ${AUDIT_RABBITMQ_USERNAME:?configure AUDIT_RABBITMQ_USERNAME}
+      AUDIT_RABBITMQ_PASSWORD: ${AUDIT_RABBITMQ_PASSWORD:?configure AUDIT_RABBITMQ_PASSWORD}
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/}
+    volumes:
+      - ./rabbitmq/init-users.py:/scripts/init-users.py:ro
+    networks: [atelie-shared]
+
   keycloak-db:
     image: postgres:16.9
     restart: unless-stopped
@@ -69,14 +118,14 @@ services:
     volumes:
       - keycloak-db-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U keycloak -d keycloak"]
       interval: 5s
       timeout: 3s
       retries: 12
     networks: [atelie-shared]
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.2.5
+    image: quay.io/keycloak/keycloak:26.2
     restart: unless-stopped
     command: ["start-dev", "--import-realm"]
     environment:
@@ -97,11 +146,12 @@ services:
     volumes:
       - keycloak-data:/opt/keycloak/data
       - ./keycloak/realm-atelie-dev.json:/opt/keycloak/data/import/realm-atelie.json:ro
+      - ./keycloak/themes/atelie:/opt/keycloak/themes/atelie:ro
     depends_on:
       keycloak-db:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "{ printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&0; } 0<>/dev/tcp/127.0.0.1/9000"]
+      test: ["CMD-SHELL", "bash -ec 'exec 3<>/dev/tcp/127.0.0.1/9000; printf \"GET /health/ready HTTP/1.0\\r\\n\\r\\n\" >&3; grep -q 200 <&3'"]
       interval: 15s
       timeout: 5s
       retries: 12
@@ -117,14 +167,15 @@ services:
     networks: [atelie-shared]
 
   minio:
-    image: quay.io/minio/minio:RELEASE.2025-02-07T23-21-09Z
+    image: cgr.dev/chainguard/minio:latest
     command: ["server", "/data", "--console-address", ":9001"]
     restart: unless-stopped
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?configure MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?configure MINIO_ROOT_PASSWORD}
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?configure MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?configure MINIO_SECRET_KEY}
+      MC_HOST_local: http://${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}@127.0.0.1:9000
     ports:
-      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_PORT:-9000}:9000"
       - "${MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - minio-data:/data
@@ -136,15 +187,15 @@ services:
     networks: [atelie-shared, atelie-observability-net]
 
   minio-init:
-    image: quay.io/minio/mc:RELEASE.2025-02-08T19-14-21Z
+    image: cgr.dev/chainguard/minio:latest
     depends_on:
       minio:
         condition: service_healthy
     entrypoint: ["/bin/sh", "-c"]
     command: ["mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" && mc mb --ignore-existing local/$$MINIO_BUCKET && mc anonymous set download local/$$MINIO_BUCKET"]
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?configure MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?configure MINIO_ROOT_PASSWORD}
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?configure MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?configure MINIO_SECRET_KEY}
       MINIO_BUCKET: ${MINIO_BUCKET:-atelie-media}
     restart: on-failure
     networks: [atelie-shared]
@@ -152,8 +203,10 @@ services:
 networks:
   atelie-shared:
     name: atelie-shared
+    external: true
   atelie-observability-net:
     name: atelie-observability-net
+    external: true
 
 volumes:
   postgres-data:

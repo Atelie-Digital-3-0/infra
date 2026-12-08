@@ -1,0 +1,29 @@
+# Recording rules do teste de carga e da saúde de filas/workers (plano §6.4, §9 Fase 5/6).
+groups:
+  - name: load-test
+    interval: 15s
+    rules:
+      # Profundidade = ready + unacked. Soma as duas métricas por queue num só agregado
+      # (não usa "a + b" para não perder a fila quando uma das séries ainda não existe).
+      # CONFIRMAR: o plugin rabbitmq_prometheus só expõe label queue em /metrics/detailed
+      # (métricas rabbitmq_detailed_queue_*); no endpoint agregado padrão o label não existe.
+      - record: atelie:queue_depth:sum
+        expr: sum by (queue) ({__name__=~"rabbitmq_queue_messages_ready|rabbitmq_queue_messages_unacked"})
+
+      # 1 quando a fila drenou (depth == 0); base do critério "fila drena" do teste de carga.
+      - record: atelie:queue_drained
+        expr: atelie:queue_depth:sum == bool 0
+
+      # Vazão dos workers por tipo de job e desfecho.
+      - record: atelie:worker_jobs:rate1m
+        expr: sum by (job_type, outcome) (rate(atelie_worker_job_processed_total[1m]))
+
+      # Latência p95 dos jobs; histograma agregado por job_type preservando le.
+      - record: atelie:worker_job_duration:p95_5m
+        expr: histogram_quantile(0.95, sum by (job_type, le) (rate(atelie_worker_job_duration_seconds_bucket[5m])))
+
+      # p95 do k6. Com K6_PROMETHEUS_RW_TREND_STATS=p(95),... o output experimental-prometheus-rw
+      # grava k6_http_req_duration_p95 (em ms, salvo trend nativo). CONFIRMAR com k6 real.
+      # max by testid: várias instâncias do k6 no mesmo testid colapsam no pior caso.
+      - record: atelie:k6_http_req_duration:p95
+        expr: max by (testid) (k6_http_req_duration_p95)

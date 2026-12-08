@@ -1,0 +1,210 @@
+name: atelie
+
+include:
+  - path: ./audit/prod.compose.yml
+    project_directory: ./audit
+    env_file: ./audit/.env
+  - path:
+      - ./observability/compose.yaml
+      - ./observability/compose.prod.yaml
+    project_directory: ./observability
+    env_file: ./observability/.env
+
+services:
+  postgres:
+    image: postgres:16.9
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
+    environment:
+      POSTGRES_DB: ${DATABASE_NAME:-atelie}
+      POSTGRES_USER: ${DATABASE_USERNAME:?configure DATABASE_USERNAME}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?configure DATABASE_PASSWORD}
+      AUDIT_DATABASE: ${AUDIT_DATABASE:-mydatabase}
+      AUDIT_DATABASE_USERNAME: ${AUDIT_DATABASE_USERNAME:?configure AUDIT_DATABASE_USERNAME}
+      AUDIT_DATABASE_PASSWORD: ${AUDIT_DATABASE_PASSWORD:?configure AUDIT_DATABASE_PASSWORD}
+      OBS_MONITOR_PASSWORD: ${OBS_MONITOR_PASSWORD:?configure OBS_MONITOR_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init-databases.sh:/docker-entrypoint-initdb.d/10-init-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks: [atelie-shared, atelie-observability-net]
+
+  postgres-monitor-init:
+    image: postgres:16.9
+    restart: on-failure
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/scripts/wait-and-apply-observability.sh"]
+    environment:
+      PGDATABASE: ${DATABASE_NAME:-atelie}
+      PGUSER: ${DATABASE_USERNAME:?configure DATABASE_USERNAME}
+      PGPASSWORD: ${DATABASE_PASSWORD:?configure DATABASE_PASSWORD}
+      OBS_MONITOR_PASSWORD: ${OBS_MONITOR_PASSWORD:?configure OBS_MONITOR_PASSWORD}
+    volumes:
+      - ./postgres/observability-core.sql:/scripts/observability-core.sql:ro
+      - ./postgres/wait-and-apply-observability.sh:/scripts/wait-and-apply-observability.sh:ro
+    networks: [atelie-shared]
+
+  redis:
+    image: redis:7.4.2-alpine
+    restart: unless-stopped
+    command: ["sh", "-c", "if [ -n \"$${REDIS_PASSWORD}\" ]; then exec redis-server --appendonly yes --requirepass \"$${REDIS_PASSWORD}\"; else exec redis-server --appendonly yes; fi"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?configure REDIS_PASSWORD}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [atelie-shared, atelie-observability-net]
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    hostname: atelie-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:?configure RABBITMQ_USERNAME}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?configure RABBITMQ_PASSWORD}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-/}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks: [atelie-shared, atelie-observability-net]
+
+  rabbitmq-auth-init:
+    image: python:3.13.2-alpine
+    restart: on-failure
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    command: ["python", "/scripts/init-users.py"]
+    environment:
+      RABBITMQ_MANAGEMENT_URL: http://rabbitmq:15672/api
+      RABBITMQ_USERNAME: ${RABBITMQ_USERNAME:?configure RABBITMQ_USERNAME}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?configure RABBITMQ_PASSWORD}
+      AUDIT_RABBITMQ_USERNAME: ${AUDIT_RABBITMQ_USERNAME:?configure AUDIT_RABBITMQ_USERNAME}
+      AUDIT_RABBITMQ_PASSWORD: ${AUDIT_RABBITMQ_PASSWORD:?configure AUDIT_RABBITMQ_PASSWORD}
+      RABBITMQ_VHOST: ${RABBITMQ_VHOST:-/}
+    volumes:
+      - ./rabbitmq/init-users.py:/scripts/init-users.py:ro
+    networks: [atelie-shared]
+
+  keycloak-db:
+    image: postgres:16.9
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?configure KEYCLOAK_DB_PASSWORD}
+    volumes:
+      - keycloak-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U keycloak -d keycloak"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [atelie-shared]
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.2
+    restart: unless-stopped
+    command: ["start", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:?configure KEYCLOAK_ADMIN}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?configure KEYCLOAK_ADMIN_PASSWORD}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?configure KEYCLOAK_DB_PASSWORD}
+      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:-http://ateliedigital.dev.br}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+      KC_FEATURES: user-event-metrics
+      SMTP_HOST: ${SMTP_HOST:?configure SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_FROM: ${SMTP_FROM:?configure SMTP_FROM}
+      SMTP_USERNAME: ${SMTP_USERNAME:?configure SMTP_USERNAME}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:?configure SMTP_PASSWORD}
+      ATELIE_WEB_ORIGIN: ${ATELIE_WEB_ORIGIN:-http://ateliedigital.dev.br}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?configure GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?configure GOOGLE_CLIENT_SECRET}
+      KEYCLOAK_ROLES_CLIENT_SECRET: ${KEYCLOAK_ROLES_CLIENT_SECRET:?configure KEYCLOAK_ROLES_CLIENT_SECRET}
+    volumes:
+      - ./keycloak/realm-atelie-prod.json:/opt/keycloak/data/import/realm-atelie.json:ro
+      - ./keycloak/themes/atelie:/opt/keycloak/themes/atelie:ro
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -ec 'exec 3<>/dev/tcp/127.0.0.1/9000; printf \"GET /health/ready HTTP/1.0\\r\\n\\r\\n\" >&3; grep -q 200 <&3'"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+    networks: [atelie-shared]
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?configure MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?configure MINIO_SECRET_KEY}
+      MC_HOST_local: http://${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}@127.0.0.1:9000
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "/usr/bin/mc", "ready", "local"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+    networks: [atelie-shared, atelie-observability-net]
+
+  minio-init:
+    image: cgr.dev/chainguard/minio:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" && mc mb --ignore-existing local/$$MINIO_BUCKET && mc anonymous set download local/$$MINIO_BUCKET"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:?configure MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:?configure MINIO_SECRET_KEY}
+      MINIO_BUCKET: ${MINIO_BUCKET:-atelie-media}
+    restart: on-failure
+    networks: [atelie-shared]
+
+networks:
+  atelie-shared:
+    name: atelie-shared
+    external: true
+  atelie-observability-net:
+    name: atelie-observability-net
+    external: true
+
+volumes:
+  postgres-data:
+    name: atelie-prod_postgres-data
+  redis-data:
+    name: atelie-prod_redis-data
+  rabbitmq-data:
+    name: atelie-prod_rabbitmq-data
+  keycloak-db-data:
+    name: atelie-prod_keycloak-db-data
+  minio-data:
+    name: atelie-prod_minio-storage-data

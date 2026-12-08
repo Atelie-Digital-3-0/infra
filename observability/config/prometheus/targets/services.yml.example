@@ -1,0 +1,12 @@
+# Copie para targets/services.yml para ativar (o Prometheus recarrega em até 30s).
+# - targets: ["meu-servico:8080"]
+#   labels:
+#     service_name: meu-servico
+#     env: dev
+#     __metrics_path__: /metrics   # caminho das métricas deste serviço
+# Serviço de auditoria (repo Audit, override docker-compose.observability.yaml):
+# - targets: ["atelie-logs:8081"]
+#   labels:
+#     service_name: atelie-logs
+#     env: dev
+#     __metrics_path__: /metrics

@@ -1,0 +1,31 @@
+# atelie-core (Java 21 / Spring Boot 4): OTLP + actuator isolado em :8081 + Pyroscope.
+services:
+  atelie-core:
+    image: atelie-core:dev
+    networks: [default, atelie-observability-net]
+    environment:
+      OTEL_SERVICE_NAME: atelie-core
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_LOGS_EXPORTER: otlp
+      OTEL_PROPAGATORS: tracecontext,baggage
+      PYROSCOPE_ENABLED: "true"
+      PYROSCOPE_APPLICATION_NAME: atelie-core
+      PYROSCOPE_SERVER_ADDRESS: http://pyroscope:4040
+      MANAGEMENT_SERVER_PORT: "8081"
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,prometheus
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        export OTEL_RESOURCE_ATTRIBUTES="service.namespace=atelie-digital,service.version=${APP_VERSION:-0.0.1-SNAPSHOT},deployment.environment.name=${OBS_ENV:-dev},deployment.environment=${OBS_ENV:-dev},service.instance.id=$$(hostname)";
+        exec java -javaagent:/opt/agents/opentelemetry-javaagent.jar -javaagent:/opt/agents/pyroscope.jar -jar /app/app.jar
+    # Porta 8081 NÃO é publicada: só a rede interna alcança /actuator.
+    ports:
+      - "8080:8080"
+
+networks:
+  atelie-observability-net:
+    external: true

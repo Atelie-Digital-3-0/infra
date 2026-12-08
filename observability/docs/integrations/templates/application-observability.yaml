@@ -1,0 +1,53 @@
+# Spring Boot 4: actuator em porta isolada + exportação OTLP (perfil/arquivo de observabilidade).
+# Linhas marcadas com "VALIDAR NA VERSÃO 4.1.1" não foram conferidas contra a versão exata do
+# Spring Boot usada no atelie-core; confirme os nomes das propriedades antes de usar.
+management:
+  server:
+    port: 8081                 # nunca publicada nem roteada pelo proxy público
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true          # /actuator/health/liveness e /readiness
+  tracing:
+    sampling:
+      probability: 1.0         # dev; em prod o tail sampling do collector decide
+  otlp:
+    tracing:
+      endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://otel-collector:4318}/v1/traces   # VALIDAR NA VERSÃO 4.1.1
+    metrics:
+      export:
+        enabled: true          # VALIDAR NA VERSÃO 4.1.1
+        url: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://otel-collector:4318}/v1/metrics    # VALIDAR NA VERSÃO 4.1.1
+  opentelemetry:
+    logging:
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://otel-collector:4318}/v1/logs  # VALIDAR NA VERSÃO 4.1.1
+  observations:
+    key-values:
+      service.namespace: atelie-digital
+# Log estruturado nativo do Spring Boot (JSON de uma linha, spec §5.1).
+# O formato "ecs" grava trace.id/span.id; o spec exige trace_id/span_id em snake_case
+# (ou TraceId/SpanId do OTLP), por isso renomeamos os campos.
+logging:
+  structured:
+    format:
+      console: ecs
+    json:
+      rename:                  # VALIDAR NA VERSÃO 4.1.1
+        trace.id: trace_id
+        span.id: span_id
+        "@timestamp": timestamp
+        log.level: level
+        log.logger: logger
+spring:
+  rabbitmq:
+    template:
+      observation-enabled: true
+    listener:
+      simple:
+        observation-enabled: true

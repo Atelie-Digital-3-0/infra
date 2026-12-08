@@ -1,0 +1,30 @@
+# Contact points reais (agnósticos). ATIVAÇÃO: copie para contact-points.yaml, preencha as variáveis
+# ALERT_* no .env e reinicie o grafana. Segredos vêm só do ambiente ($__env{...}); nunca versione o .yaml.
+# Ao ativar, REMOVA o bloco contactPoints de notification-policies.yaml (senão o nome "atelie-default" duplica).
+# Receptores sem variável preenchida devem ser apagados deste arquivo (o Grafana rejeita URL/destino vazio).
+# Para e-mail, o SMTP do Grafana precisa estar habilitado (GF_SMTP_ENABLED/HOST/FROM_ADDRESS no compose).
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: atelie-default
+    receivers:
+      # E-mail (SMTP real ou Mailpit em dev: ALERT_SMTP_HOST=mailpit:1025)
+      - uid: atelie-email
+        type: email
+        settings:
+          addresses: $__env{ALERT_EMAIL_TO}
+          singleEmail: true
+      - uid: atelie-discord
+        type: discord
+        settings:
+          url: $__env{ALERT_DISCORD_WEBHOOK_URL}
+          use_discord_username: true
+      - uid: atelie-slack
+        type: slack
+        settings:
+          url: $__env{ALERT_SLACK_WEBHOOK_URL}
+      - uid: atelie-telegram
+        type: telegram
+        settings:
+          bottoken: $__env{ALERT_TELEGRAM_BOT_TOKEN}
+          chatid: $__env{ALERT_TELEGRAM_CHAT_ID}

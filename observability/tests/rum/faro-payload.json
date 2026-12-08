@@ -1,0 +1,22 @@
+{
+  "meta": {
+    "app": { "name": "atelie-web", "namespace": "atelie-digital", "version": "0.0.0-test", "environment": "dev" },
+    "sdk": { "name": "@grafana/faro-web-sdk", "version": "1.0.0" },
+    "session": { "id": "sessao-ficticia-001" }
+  },
+  "logs": [
+    { "message": "usuario abriu a pagina inicial", "level": "info", "timestamp": "2026-01-01T12:00:00.000Z", "context": { "rota": "/" } }
+  ],
+  "measurements": [
+    { "type": "web-vitals", "values": { "lcp": 1234.5 }, "timestamp": "2026-01-01T12:00:01.000Z" }
+  ],
+  "exceptions": [
+    {
+      "type": "Error",
+      "value": "Falha ao validar documento 123.456.789-09 do cliente",
+      "timestamp": "2026-01-01T12:00:02.000Z"
+    }
+  ],
+  "events": [],
+  "traces": null
+}

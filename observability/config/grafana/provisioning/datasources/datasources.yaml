@@ -1,0 +1,112 @@
+# Datasources com correlação cruzada Logs<->Traces<->Métricas<->Profiles.
+# UIDs fixos (Decisão Global 10) para que dashboards e correlações referenciem por uid.
+# Atenção: o provisioning expande $VAR; use $$ para obter um "$" literal.
+apiVersion: 1
+
+datasources:
+  # Métricas. Exemplars apontam para o Tempo (métrica -> trace).
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      httpMethod: POST
+      prometheusType: Prometheus
+      timeInterval: 15s
+      incrementalQuerying: true
+      # exemplar com label trace_id -> abre o trace no Tempo
+      exemplarTraceIdDestinations:
+        - name: trace_id
+          datasourceUid: tempo
+
+  # Logs. derivedFields criam o link log -> trace.
+  - name: Loki
+    uid: loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    editable: false
+    jsonData:
+      maxLines: 1000
+      derivedFields:
+        # logs OTLP: trace_id é structured metadata (label do log), não está no corpo
+        - name: TraceID
+          matcherType: label
+          matcherRegex: trace_id
+          datasourceUid: tempo
+          url: '$${__value.raw}'
+          urlDisplayLabel: Ver trace
+        # fallback: logs JSON com "trace_id" no corpo (spec §5.1)
+        - name: TraceIDJson
+          matcherType: regex
+          matcherRegex: '"trace_id"\s*:\s*"([0-9a-f]{32})"'
+          datasourceUid: tempo
+          url: '$${__value.raw}'
+          urlDisplayLabel: Ver trace
+
+  # Traces. Correlações trace -> logs / métricas / profiles.
+  - name: Tempo
+    uid: tempo
+    type: tempo
+    access: proxy
+    url: http://tempo:3200
+    editable: false
+    jsonData:
+      # trace -> logs: filtra por trace_id numa janela de +-5m ao redor do span
+      tracesToLogsV2:
+        datasourceUid: loki
+        spanStartTimeShift: -5m
+        spanEndTimeShift: 5m
+        filterByTraceID: true
+        filterBySpanID: false
+        customQuery: false
+        tags:
+          - key: service.name
+            value: service_name
+      # trace -> métricas: span-metrics gerados pelo Tempo/collector ($$ vira $ literal)
+      tracesToMetrics:
+        datasourceUid: prometheus
+        tags:
+          - key: service.name
+            value: service
+        queries:
+          - name: Taxa de requisições
+            query: 'sum(rate(traces_spanmetrics_calls_total{$$__tags}[5m]))'
+          - name: p95
+            query: 'histogram_quantile(0.95, sum(rate(traces_spanmetrics_latency_bucket{$$__tags}[5m])) by (le))'
+      # trace -> profiles (flame graph do span no Pyroscope)
+      tracesToProfiles:
+        datasourceUid: pyroscope
+        tags:
+          - key: service.name
+            value: service_name
+        profileTypeId: process_cpu:cpu:nanoseconds:cpu:nanoseconds
+        customQuery: false
+      # mapa de serviços usa as span-metrics do Prometheus
+      serviceMap:
+        datasourceUid: prometheus
+      nodeGraph:
+        enabled: true
+      search:
+        hide: false
+      # busca de traces a partir de logs
+      lokiSearch:
+        datasourceUid: loki
+      traceQuery:
+        timeShiftEnabled: true
+        spanStartTimeShift: 1h
+        spanEndTimeShift: -1h
+      streamingEnabled:
+        search: true
+        metrics: true
+
+  # Profiles. Destino do link trace -> profile.
+  - name: Pyroscope
+    uid: pyroscope
+    type: grafana-pyroscope-datasource
+    access: proxy
+    url: http://pyroscope:4040
+    editable: false

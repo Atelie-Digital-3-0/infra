@@ -1,0 +1,20 @@
+services:
+  log_service:
+    build: .
+    container_name: log_service
+    # As migrações exigem o banco na partida: sem ele, o container reinicia e as mensagens aguardam na fila
+    restart: unless-stopped
+    image: atelie_log_service
+    ports:
+      - "127.0.0.1:8005:8000"
+    networks:
+      - atelie-network
+    volumes:
+      - .:/app
+    env_file:
+      - .env
+
+networks:
+  atelie-network:
+    name: atelie_default
+    external: true

@@ -1,0 +1,5 @@
+# Copie para config/prometheus/targets/blackbox-http.yml (disponibilidade HTTP pública, ex.: web/gateway).
+- targets: ["http://web:5173"]
+  labels:
+    service_name: atelie-web
+    env: dev

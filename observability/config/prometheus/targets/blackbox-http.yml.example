@@ -1,0 +1,5 @@
+# Copie para targets/blackbox-http.yml para ativar (o Prometheus recarrega em até 30s).
+# - targets: ["http://web:5173"]
+#   labels:
+#     service_name: atelie-web
+#     env: dev

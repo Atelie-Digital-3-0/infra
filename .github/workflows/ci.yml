@@ -1,0 +1,97 @@
+name: Infra CI
+
+on:
+  pull_request:
+    branches: [main, develop]
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: astral-sh/setup-uv@v6
+      - name: Install Audit dependencies
+        working-directory: audit
+        run: uv sync --locked
+      - name: Test Audit event contract
+        working-directory: audit
+        run: uv run python -m unittest discover -s tests -v
+      - name: Lint Audit
+        working-directory: audit
+        run: uv run ruff check .
+      - name: Validate Audit Compose and image
+        working-directory: audit
+        env:
+          AUDIT_IMAGE: ghcr.io/example/atelie-audit:ci
+        run: |
+          cp .env.example .env
+          docker compose --env-file .env.example -f compose.yml config -q
+          docker compose --env-file .env.example -f prod.compose.yml config -q
+          docker build --tag atelie-audit:ci .
+
+  observability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Static observability validation
+        working-directory: observability
+        run: make validate
+      - name: Validate Compose files
+        working-directory: observability
+        run: |
+          cp .env.example .env
+          docker compose --env-file .env.example -f compose.yaml config -q
+          docker compose --env-file .env.example -f compose.yaml -f compose.prod.yaml config -q
+      - name: Prepare isolated networks for smoke test
+        run: |
+          docker network inspect atelie-shared >/dev/null 2>&1 || docker network create atelie-shared
+          docker network inspect atelie-observability-net >/dev/null 2>&1 || docker network create atelie-observability-net
+      - name: Start observability smoke stack
+        working-directory: observability
+        run: docker compose --profile profiling --profile rum up -d
+      - name: Wait and smoke test
+        working-directory: observability
+        run: |
+          sleep 30
+          scripts/smoke-test.sh --json
+      - name: Collect logs if smoke fails
+        if: failure()
+        working-directory: observability
+        run: docker compose --profile profiling --profile rum logs --no-color > "$RUNNER_TEMP/observability-compose-logs.txt"
+      - name: Upload smoke logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: observability-smoke-logs
+          path: ${{ runner.temp }}/observability-compose-logs.txt
+          if-no-files-found: ignore
+      - name: Stop smoke stack
+        if: always()
+        working-directory: observability
+        run: docker compose --profile profiling --profile rum down
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare illustrative environment files
+        run: |
+          cp .env.example .env
+          cp audit/.env.example audit/.env
+          cp observability/.env.example observability/.env
+      - name: Validate central Compose configurations
+        env:
+          REDIS_PASSWORD: ci-redis-placeholder
+        run: |
+          docker compose --env-file .env.example -f compose.yml config -q
+          docker compose --env-file .env.example -f prod.compose.yml config -q

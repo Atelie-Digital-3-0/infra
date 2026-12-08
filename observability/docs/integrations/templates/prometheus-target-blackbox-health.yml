@@ -1,0 +1,6 @@
+# Copie para config/prometheus/targets/blackbox-health.yml (readiness via Blackbox).
+# atelie-logs responde {"status":"UP"} só quando o banco de auditoria aceita SELECT 1.
+- targets: ["http://atelie-logs:8081/health/readiness"]
+  labels:
+    service_name: atelie-logs
+    env: dev

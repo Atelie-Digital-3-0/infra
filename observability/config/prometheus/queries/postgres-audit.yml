@@ -1,0 +1,131 @@
+# Queries customizadas do postgres-exporter-audit (--extend.query-path), banco do
+# serviço de auditoria (atelie-logs, repositório Audit). Dashboard: atelie-10.
+#
+# Pré-requisitos no banco de auditoria (repositório Audit):
+#   1. alembic upgrade head  -> cria as views obs_audit_* (migração d7e8f9a0b1c2)
+#   2. scripts/observability/setup-obs-monitor.sql -> obs_monitor com SELECT só nas
+#      views e em alembic_version, e search_path no schema da auditoria.
+# Por isso as queries usam nomes sem schema e current_schema().
+#
+# LGPD/cardinalidade (spec §6.2): nunca ler audit_log diretamente; labels só de
+# domínio fechado (service_source, action, nome do índice, versão do schema).
+# Métrica = <namespace>_<coluna>, ex.: atelie_audit_db_freshness + last_ingested_at_seconds.
+
+atelie_audit_db_freshness:
+  # Instante (epoch) do último log gravado e do último evento recebido; 0 = tabela vazia.
+  query: |
+    SELECT last_ingested_at_seconds, last_event_at_seconds
+    FROM obs_audit_freshness
+  master: true
+  cache_seconds: 15
+  metrics:
+    - last_ingested_at_seconds:
+        usage: "GAUGE"
+        description: "Epoch do último log gravado (ingested_at); 0 quando não há logs"
+    - last_event_at_seconds:
+        usage: "GAUGE"
+        description: "Epoch do evento mais recente (event_timestamp); 0 quando não há logs"
+
+atelie_audit_db_ingestion_5m:
+  # Logs gravados nos últimos 5 min. Sem linhas na janela a série some (use "or vector(0)").
+  query: |
+    SELECT service_source, action, events
+    FROM obs_audit_ingestion_5m
+  master: true
+  cache_seconds: 30
+  metrics:
+    - service_source:
+        usage: "LABEL"
+        description: "Microsserviço de origem do evento"
+    - action:
+        usage: "LABEL"
+        description: "Operação auditada (INSERT, UPDATE, SELECT, DELETE)"
+    - events:
+        usage: "GAUGE"
+        description: "Logs gravados nos últimos 5 minutos"
+
+atelie_audit_db_ingestion_lag_5m:
+  # Atraso event_timestamp -> ingested_at nos últimos 5 min; 0 quando não há eventos.
+  query: |
+    SELECT events, p50_seconds, p95_seconds, p99_seconds, max_seconds
+    FROM obs_audit_ingestion_lag_5m
+  master: true
+  cache_seconds: 30
+  metrics:
+    - events:
+        usage: "GAUGE"
+        description: "Logs considerados no cálculo do atraso (últimos 5 minutos)"
+    - p50_seconds:
+        usage: "GAUGE"
+        description: "Mediana do atraso entre o evento e a gravação"
+    - p95_seconds:
+        usage: "GAUGE"
+        description: "p95 do atraso entre o evento e a gravação"
+    - p99_seconds:
+        usage: "GAUGE"
+        description: "p99 do atraso entre o evento e a gravação"
+    - max_seconds:
+        usage: "GAUGE"
+        description: "Maior atraso entre o evento e a gravação"
+
+atelie_audit_db_schema:
+  # Revisão Alembic aplicada (uma linha). Alerta se mudar sem deploy planejado.
+  query: |
+    SELECT version_num, 1::float8 AS info
+    FROM alembic_version
+  master: true
+  cache_seconds: 300
+  metrics:
+    - version_num:
+        usage: "LABEL"
+        description: "Revisão Alembic atual do banco de auditoria"
+    - info:
+        usage: "GAUGE"
+        description: "Sempre 1; a revisão está no label version_num"
+
+atelie_audit_db_table:
+  # Tamanho e linhas estimadas de audit_log (catálogo, sem ler a tabela).
+  query: |
+    SELECT pg_table_size(c.oid)::float8 AS table_bytes,
+           pg_indexes_size(c.oid)::float8 AS index_bytes,
+           pg_total_relation_size(c.oid)::float8 AS total_bytes,
+           GREATEST(c.reltuples, 0)::float8 AS rows_estimate
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relname = 'audit_log' AND n.nspname = current_schema()
+  master: true
+  cache_seconds: 60
+  metrics:
+    - table_bytes:
+        usage: "GAUGE"
+        description: "Tamanho de audit_log sem índices (inclui TOAST dos deltas JSONB)"
+    - index_bytes:
+        usage: "GAUGE"
+        description: "Tamanho somado dos índices de audit_log"
+    - total_bytes:
+        usage: "GAUGE"
+        description: "Tamanho total de audit_log (tabela + TOAST + índices)"
+    - rows_estimate:
+        usage: "GAUGE"
+        description: "Linhas estimadas pelo planner (pg_class.reltuples, atualizado por ANALYZE)"
+
+atelie_audit_db_index:
+  # Uso e tamanho de cada índice de audit_log (cerca de 10 séries).
+  query: |
+    SELECT indexrelname AS index,
+           idx_scan::float8 AS scans,
+           pg_relation_size(indexrelid)::float8 AS size_bytes
+    FROM pg_stat_user_indexes
+    WHERE relname = 'audit_log' AND schemaname = current_schema()
+  master: true
+  cache_seconds: 60
+  metrics:
+    - index:
+        usage: "LABEL"
+        description: "Nome do índice"
+    - scans:
+        usage: "COUNTER"
+        description: "Varreduras que usaram o índice desde o reset das estatísticas"
+    - size_bytes:
+        usage: "GAUGE"
+        description: "Tamanho do índice"

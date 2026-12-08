@@ -1,0 +1,28 @@
+{
+  "resourceLogs": [{
+    "resource": {"attributes": [
+      {"key": "service.name", "value": {"stringValue": "smoke-test"}},
+      {"key": "service.namespace", "value": {"stringValue": "atelie-digital"}},
+      {"key": "service.version", "value": {"stringValue": "0.0.0-smoke"}},
+      {"key": "deployment.environment.name", "value": {"stringValue": "dev"}},
+      {"key": "deployment.environment", "value": {"stringValue": "dev"}},
+      {"key": "service.instance.id", "value": {"stringValue": "smoke-1"}}
+    ]},
+    "scopeLogs": [{
+      "scope": {"name": "smoke-test"},
+      "logRecords": [{
+        "timeUnixNano": "__TS__",
+        "observedTimeUnixNano": "__TS__",
+        "severityNumber": 9,
+        "severityText": "INFO",
+        "body": {"stringValue": "{\"timestamp\":\"__ISO_TS__\",\"level\":\"INFO\",\"service.name\":\"smoke-test\",\"deployment.environment\":\"dev\",\"trace_id\":\"__TRACE_ID__\",\"span_id\":\"__SPAN_ID__\",\"logger\":\"smoke.Test\",\"message\":\"smoke test ping\",\"event.domain\":\"smoke\"}"},
+        "attributes": [
+          {"key": "event.domain", "value": {"stringValue": "smoke"}},
+          {"key": "smoke_run_id", "value": {"stringValue": "__TRACE_ID__"}}
+        ],
+        "traceId": "__TRACE_ID__",
+        "spanId": "__SPAN_ID__"
+      }]
+    }]
+  }]
+}

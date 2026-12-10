@@ -172,7 +172,8 @@ check_tempo() {
   need_img tempo tempo || return 0
   local mount=(-v "$ROOT/config/tempo:/etc/tempo:ro")
   # Prefere -config.verify se a versão suportar; senão cai no smoke boot.
-  if docker run --rm "$IMAGE" -help 2>&1 | grep -q -- '-config.verify'; then
+  help_output=$(docker run --rm "$IMAGE" -help 2>&1 || true)
+  if grep -q -- '-config.verify' <<<"$help_output"; then
     if out="$(docker run --rm "${mount[@]}" "$IMAGE" -config.file=/etc/tempo/tempo-config.yaml \
               -config.expand-env=true -config.verify=true 2>&1)"; then
       log_ok "tempo -config.verify"

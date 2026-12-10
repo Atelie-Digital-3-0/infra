@@ -60,7 +60,9 @@ jobs:
           docker network inspect atelie-observability-net >/dev/null 2>&1 || docker network create atelie-observability-net
       - name: Start observability smoke stack
         working-directory: observability
-        run: docker compose --profile profiling --profile rum up -d
+        run: |
+          echo 'GRAFANA_AUTH_BASIC_ENABLED=true' >> .env
+          docker compose --profile profiling --profile rum up -d
       - name: Wait and smoke test
         working-directory: observability
         run: |

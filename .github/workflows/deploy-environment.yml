@@ -1,0 +1,123 @@
+name: Deploy Production Environment
+run-name: Deploy production target ${{ inputs.target }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Deploy one component or the complete environment
+        type: choice
+        required: true
+        default: complete
+        options: [complete, stateful, front, core, review-service, audit, observability]
+
+permissions:
+  contents: read
+
+jobs:
+  orchestrate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 240
+    concurrency:
+      group: production-orchestrator
+      cancel-in-progress: false
+    permissions:
+      contents: read
+
+    steps:
+      - name: Create short-lived GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.CD_APP_ID }}
+          private-key: ${{ secrets.CD_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: |
+            Atelie-Digital
+            front
+            infra
+            review-service
+          permission-actions: write
+          permission-contents: read
+
+      - name: Dispatch deployments in dependency order
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+          TARGET: ${{ inputs.target }}
+          ORCHESTRATION_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          dispatch_and_wait() {
+            local repo=$1 workflow=$2 component=${3:-}
+            local revision correlation body run_id run status conclusion url
+            revision=$(gh api "repos/$OWNER/$repo/commits/main" --jq .sha)
+            correlation="$ORCHESTRATION_ID-$repo-${component:-app}"
+
+            if [[ -n $component ]]; then
+              body=$(jq -n --arg revision "$revision" --arg component "$component" \
+                --arg id "$correlation" \
+                '{ref:"main", inputs:{component:$component, revision:$revision, orchestration_id:$id}}')
+            else
+              body=$(jq -n --arg revision "$revision" --arg id "$correlation" \
+                '{ref:"main", inputs:{revision:$revision, orchestration_id:$id}}')
+            fi
+
+            echo "Dispatching $repo ($component) at $revision"
+            gh api --method POST "repos/$OWNER/$repo/actions/workflows/$workflow/dispatches" \
+              --input - <<<"$body"
+
+            run_id=''
+            for _ in $(seq 1 60); do
+              run=$(gh api "repos/$OWNER/$repo/actions/workflows/$workflow/runs?event=workflow_dispatch&branch=main&per_page=100")
+              run_id=$(jq -r --arg id "$correlation" \
+                '[.workflow_runs[] | select(.display_title | contains($id))] | sort_by(.created_at) | last | .id // empty' \
+                <<<"$run")
+              [[ -n $run_id ]] && break
+              sleep 5
+            done
+            [[ -n $run_id ]] || { echo "Could not find dispatched run $correlation" >&2; return 1; }
+
+            for _ in $(seq 1 540); do
+              run=$(gh api "repos/$OWNER/$repo/actions/runs/$run_id")
+              status=$(jq -r .status <<<"$run")
+              if [[ $status == completed ]]; then
+                conclusion=$(jq -r .conclusion <<<"$run")
+                url=$(jq -r .html_url <<<"$run")
+                echo "Completed $repo ($component): $conclusion — $url"
+                [[ $conclusion == success ]] || return 1
+                return 0
+              fi
+              sleep 10
+            done
+            echo "Timed out waiting for $repo run $run_id" >&2
+            return 1
+          }
+
+          case "$TARGET" in
+            complete)
+              dispatch_and_wait infra deploy.yml stateful
+              dispatch_and_wait front deploy.yml
+              dispatch_and_wait Atelie-Digital deploy.yml
+              dispatch_and_wait review-service deploy.yml
+              dispatch_and_wait infra deploy.yml audit
+              dispatch_and_wait infra deploy.yml observability
+              ;;
+            stateful|audit|observability)
+              dispatch_and_wait infra deploy.yml "$TARGET"
+              ;;
+            front)
+              dispatch_and_wait front deploy.yml
+              ;;
+            core)
+              dispatch_and_wait Atelie-Digital deploy.yml
+              ;;
+            review-service)
+              dispatch_and_wait review-service deploy.yml
+              ;;
+            *) echo "Unsupported target: $TARGET" >&2; exit 2 ;;
+          esac

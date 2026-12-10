@@ -20,6 +20,11 @@ dependencies = [
     "taskipy>=1.14.1",
 ]
 
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+]
+
 
 # --- Configuração do Taskipy ---
 [tool.taskipy.tasks]

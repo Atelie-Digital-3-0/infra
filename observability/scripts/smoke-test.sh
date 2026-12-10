@@ -104,7 +104,7 @@ else log_fail "corpo do log fora do schema do spec §5.1"; fi
 if printf '%s' "$METRIC_BODY" | jq -e '[.resourceMetrics[].scopeMetrics[].metrics[].name] == ["atelie.smoke.ping","atelie.smoke.duration"]' >/dev/null 2>&1; then
   log_ok "payload de métricas tem ping (Sum) e duration (Histogram)"
 else log_fail "payload de métricas sem as métricas esperadas"; fi
-if printf '%s' "$PROFILE_BODY" | grep -Eq '^[^ ]+ [0-9]+$'; then log_ok "perfil folded bem formado"
+if grep -Eq '^[^ ]+ [0-9]+$' <<<"$PROFILE_BODY"; then log_ok "perfil folded bem formado"
 else log_fail "perfil folded malformado"; fi
 stop_if_failed
 
@@ -129,7 +129,7 @@ running_services() {
   docker compose -f "$ROOT/compose.yaml" --profile '*' ps --services --status running 2>/dev/null || true
 }
 RUNNING="$(running_services)"
-is_running() { printf '%s\n' "$RUNNING" | grep -qx "$1"; }
+is_running() { grep -qx -- "$1" <<<"$RUNNING"; }
 
 # ---------------------------------------------------------------------------
 # 1. Pré-checagem de readiness
@@ -267,13 +267,22 @@ gf_body="$(jq -n --arg id "$TRACE_ID" --arg from "$(( (NOW_S - 900) * 1000 ))" -
   '{queries: [{refId: "A", datasource: {type: "tempo", uid: "tempo"}, queryType: "traceId", query: $id, limit: 20}], from: $from, to: $to}')"
 GF_OK=0
 deadline=$((SECONDS + SMOKE_TIMEOUT))
+gf_status=""
 while [ "$SECONDS" -lt "$deadline" ]; do
-  out="$(curl -fsS --max-time 15 -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' \
-    -d "$gf_body" "$GRAFANA_URL/api/ds/query" 2>/dev/null || true)"
+  gf_response="$(curl -sS --max-time 15 -u "$GRAFANA_ADMIN_USER:$GRAFANA_ADMIN_PASSWORD" -H 'Content-Type: application/json' \
+    -d "$gf_body" -w $'\n__HTTP_STATUS__%{http_code}' "$GRAFANA_URL/api/ds/query" 2>/dev/null || true)"
+  gf_status="${gf_response##*$'\n__HTTP_STATUS__'}"
+  out="${gf_response%$'\n__HTTP_STATUS__'*}"
   if [ -n "$out" ] && printf '%s' "$out" | jq -e '[.results.A.frames[]?.data.values[]?[]?] | length > 0' >/dev/null 2>&1; then GF_OK=1; break; fi
   sleep 3
 done
-if [ "$GF_OK" = "1" ]; then log_ok "Grafana /api/ds/query (tempo) retornou dados do trace"; else log_fail "Grafana /api/ds/query (tempo) sem dados para o trace"; fi
+if [ "$GF_OK" = "1" ]; then
+  log_ok "Grafana /api/ds/query (tempo) retornou dados do trace"
+else
+  printf 'Grafana Tempo query HTTP status: %s\n' "${gf_status:-unavailable}" >&2
+  [ -z "$out" ] || printf 'Grafana Tempo query response: %s\n' "$out" >&2
+  log_fail "Grafana /api/ds/query (tempo) sem dados para o trace"
+fi
 stop_if_failed
 
 # ---------------------------------------------------------------------------

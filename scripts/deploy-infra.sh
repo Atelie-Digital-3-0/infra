@@ -1,70 +1,109 @@
-#!/bin/sh
-set -eu
-component=${1:?component required}
-sha=${2:?deployment SHA required}
-case "$component" in
-  audit) services='log_service'; health_services='log_service';;
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+root=${ATELIE_ROOT:-/opt/atelie}
+exec 9>"$root/.deploy.lock"
+flock -w 600 9
+[[ $REVISION == "$(git rev-parse HEAD)" ]] || exit 1
+
+case "$COMPONENT" in
   stateful)
-    services='postgres postgres-monitor-init redis rabbitmq rabbitmq-auth-init keycloak-db keycloak minio minio-init'
-    # This init waits for the Core Flyway migration; don't block the first Core deploy on it.
-    health_services='postgres redis rabbitmq rabbitmq-auth-init keycloak-db keycloak minio minio-init'
+    services=(postgres postgres-monitor-init redis rabbitmq rabbitmq-auth-init keycloak-db keycloak minio minio-init)
     ;;
   observability)
-    services='otel-collector prometheus loki tempo grafana pyroscope alloy blackbox-exporter cadvisor node-exporter postgres-exporter postgres-exporter-audit redis-exporter'
-    health_services=$services
+    services=(otel-collector prometheus loki tempo grafana pyroscope alloy blackbox-exporter cadvisor node-exporter postgres-exporter postgres-exporter-audit redis-exporter)
     ;;
-  *) echo 'Unknown infrastructure component.' >&2; exit 2;;
+  audit) services=(log_service) ;;
+  *) exit 2 ;;
 esac
-compose() {
-  docker compose --env-file .env -f prod.compose.yml --profile full --profile infra --profile rum "$@"
-}
-
-docker network inspect atelie-shared >/dev/null 2>&1 || docker network create atelie-shared >/dev/null
-docker network inspect atelie-observability-net >/dev/null 2>&1 || docker network create atelie-observability-net >/dev/null
-compose config -q
-backup=".backups/$sha.tar.gz"
-previous_audit_file=".backups/$sha.audit-image"
-if [ "$component" = audit ] && [ -s "$previous_audit_file" ]; then
-  previous_audit_image=$(cat "$previous_audit_file")
-else
-  previous_audit_image=
+base="$root/infra/$COMPONENT"
+if [[ $COMPONENT == audit && $GITHUB_EVENT_NAME == workflow_run ]]; then
+  [[ -f "$base/current/audit-tree" ]] || { echo 'Deploy Audit manually first.' >&2; exit 1; }
+  if [[ $(cat "$base/current/audit-tree") == "$(git rev-parse HEAD:audit)" ]]; then
+    echo 'Audit unchanged.'
+    exit 0
+  fi
 fi
 
-compose pull $services
-compose up -d --no-deps $services
+mkdir -p "$base/releases"
+release=$(mktemp -d "$base/releases/$REVISION.XXXXXXXX")
+previous=$(readlink -e "$base/current" || true)
+
+# Preserve read permissions on bind-mounted files used by non-root containers.
+git archive HEAD prod.compose.yml audit/prod.compose.yml observability postgres rabbitmq keycloak |
+  tar -xp -C "$release"
+git rev-parse HEAD:audit > "$release/audit-tree"
+printf '%s\n' "${AUDIT_ENV_FILE:?}" > "$release/audit/.env"
+printf '%s\n' "${OBSERVABILITY_ENV_FILE:?}" > "$release/observability/.env"
+printf '%s\n' "${PROD_ENV_FILE:?}" | sed -E '/^(AUDIT)_IMAGE=/d' > "$release/.env"
+if [[ $COMPONENT != audit ]]; then
+  # Compose interpolates all includes even when only stateful services are selected.
+  AUDIT_REF=$(sed -n 's/^AUDIT_IMAGE=//p' "$root/infra/audit/current/.env" 2>/dev/null || true)
+  AUDIT_REF=${AUDIT_REF:-ghcr.io/atelie/unused:bootstrap}
+else
+  [[ $AUDIT_REF =~ @sha256:[0-9a-f]{64}$ ]] || exit 1
+fi
+printf 'AUDIT_IMAGE=%s\n' "$AUDIT_REF" >> "$release/.env"
+validator="$PWD/scripts/validate-prod-env.sh"
+(cd "$release" && sh "$validator")
+
+compose() {
+  docker compose --env-file .env -f prod.compose.yml --profile full "$@"
+}
+
+cd "$release"
+compose config -q
+for network in atelie-shared atelie-observability-net; do
+  docker network inspect "$network" >/dev/null 2>&1 || docker network create "$network" >/dev/null
+done
+compose pull "${services[@]}"
+
 
 healthy() {
-  for service in $health_services; do
-    id=$(compose ps -q "$service")
-    [ -n "$id" ] || return 1
-    status=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id")
-    if [ "$status" = exited ]; then
-      [ "$(docker inspect --format '{{.State.ExitCode}}' "$id")" = 0 ] || return 1
-    else
-      [ "$status" = healthy ] || return 1
-    fi
+  local service id state
+  for service in "${services[@]}"; do
+    # Flyway creates the required table on first Core startup.
+    [[ $service != postgres-monitor-init ]] || continue
+    id=$(compose ps --all -q "$service") || return 1
+    [[ -n $id ]] || return 1
+    state=$(docker inspect -f '{{.State.Status}}:{{.State.ExitCode}}:{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$id") || return 1
+    case "$service" in
+      rabbitmq-auth-init|minio-init) [[ $state == exited:0:* ]] || return 1 ;;
+      otel-collector|pyroscope|alloy|redis-exporter)
+        [[ $state == running:0: || $state == running:0:healthy ]] || return 1 ;;
+      *) [[ $state == running:0:healthy ]] || return 1 ;;
+    esac
   done
 }
 
-attempt=0
-until healthy; do
-  attempt=$((attempt + 1))
-  if [ "$attempt" -ge 48 ]; then
-    echo 'Infrastructure healthcheck failed; attempting Compose configuration rollback.' >&2
-    if [ -s "$backup" ]; then
-      tar -xzf "$backup" -C .
-      if [ "$component" = audit ] && [ -n "$previous_audit_image" ]; then
-        tmp=$(mktemp .env.XXXXXX)
-        awk -v image="$previous_audit_image" 'BEGIN{found=0} index($0,"AUDIT_IMAGE=")==1{print "AUDIT_IMAGE=" image;found=1;next}{print} END{if(!found)print "AUDIT_IMAGE=" image}' .env > "$tmp"
-        chmod 600 "$tmp"; mv "$tmp" .env
-      fi
-      compose up -d --no-deps --pull never $services || true
-    else
-      echo 'No previous Compose snapshot exists; this was the first deployment.' >&2
-    fi
-    exit 1
-  fi
-  sleep 5
-done
+start() {
+  local deadline=$((SECONDS + 360))
+  compose up -d --pull never "${services[@]}" || return 1
+  until healthy; do
+    (( SECONDS < deadline )) || return 1
+    sleep 5
+  done
+}
 
-compose ps $services
+link_release() {
+  ln -sfn "$1" "$base/.$2.new"
+  mv -Tf "$base/.$2.new" "$base/$2"
+}
+
+if start; then
+  if [[ -f $previous/prod.compose.yml ]]; then
+    link_release "$previous" previous
+  fi
+  link_release "$release" current
+  echo "Deployed $REVISION"
+else
+  compose ps --all "${services[@]}" || true
+  if [[ -f $previous/prod.compose.yml ]]; then
+    echo 'Restoring previous configuration and images.' >&2
+    cd "$previous"
+    start || echo 'Rollback failed. Manual recovery required.' >&2
+  else
+    echo 'No previous release. Inspect the first deployment.' >&2
+  fi
+  exit 1
+fi

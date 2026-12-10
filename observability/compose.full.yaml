@@ -1,0 +1,32 @@
+# Enable the complete observability stack in the local development Compose file.
+services:
+  pyroscope:
+    profiles: !override []
+  alloy:
+    profiles: !override []
+  cadvisor:
+    profiles: !override []
+  node-exporter:
+    profiles: !override []
+  postgres-exporter:
+    profiles: !override []
+  postgres-exporter-audit:
+    profiles: !override []
+  redis-exporter:
+    profiles: !override []
+  blackbox-exporter:
+    profiles: !override []
+
+volumes:
+  prometheus-data:
+    name: atelie-observability_prometheus-data
+  loki-data:
+    name: atelie-observability_loki-data
+  tempo-data:
+    name: atelie-observability_tempo-data
+  grafana-data:
+    name: atelie-observability_grafana-data
+  pyroscope-data:
+    name: atelie-observability_pyroscope-data
+  alloy-data:
+    name: atelie-observability_alloy-data

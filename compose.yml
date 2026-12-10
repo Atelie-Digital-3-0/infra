@@ -6,7 +6,7 @@ include:
     env_file: ./audit/.env
   - path:
       - ./observability/compose.yaml
-      - ./observability/compose.local.full.yaml
+      - ./observability/compose.full.yaml
     project_directory: ./observability
     env_file: ./observability/.env
 

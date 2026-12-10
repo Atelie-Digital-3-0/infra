@@ -1,4 +1,5 @@
 name: Deploy Infra Component
+run-name: Deploy Infra Component (${{ inputs.component || 'audit' }}, ${{ inputs.orchestration_id || github.sha }})
 
 on:
   workflow_dispatch:
@@ -9,84 +10,115 @@ on:
         required: true
         default: audit
         options: [audit, stateful, observability]
+      revision:
+        description: Main commit SHA to deploy (set by the infra orchestrator)
+        type: string
+        required: false
+      orchestration_id:
+        description: Correlation ID (set by the infra orchestrator)
+        type: string
+        required: false
+  workflow_run:
+    workflows: ["Infra CI"]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
-  packages: write
+
+env:
+  REVISION: ${{ inputs.revision || github.event.workflow_run.head_sha || github.sha }}
+  COMPONENT: ${{ inputs.component || 'audit' }}
 
 jobs:
-  deploy:
+  resolve:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (vars.AUTO_DEPLOY == 'true' && github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      prefix: ${{ steps.release.outputs.prefix }}
+      audit: ${{ steps.release.outputs.audit }}
     steps:
+      - name: Require successful main CI for manual deployments
+        id: ci
+        uses: actions/github-script@v7
+        with:
+          script: |
+            if (context.eventName === 'workflow_run') {
+              return String(context.payload.workflow_run.id)
+            }
+            const { data } = await github.rest.actions.listWorkflowRuns({
+              ...context.repo, workflow_id: 'ci.yml', branch: 'main',
+              event: 'push', head_sha: process.env.REVISION, per_page: 1
+            })
+            if (data.workflow_runs[0]?.conclusion !== 'success') {
+              throw new Error('Wait for main CI to pass for this commit.')
+            }
+            return String(data.workflow_runs[0].id)
+      - name: Download digests from successful CI
+        if: env.COMPONENT == 'audit'
+        uses: actions/download-artifact@v4
+        with:
+          name: release-digests
+          github-token: ${{ github.token }}
+          run-id: ${{ fromJSON(steps.ci.outputs.result) }}
+          path: ${{ runner.temp }}/release
+      - name: Verify revision and image digests
+        if: env.COMPONENT == 'audit'
+        id: release
+        run: |
+          cd "$RUNNER_TEMP/release"
+          [[ $(cat revision) == "$REVISION" ]]
+          echo "prefix=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          for image in audit; do
+            digest=$(cat "$image")
+            [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+            echo "$image=$digest" >> "$GITHUB_OUTPUT"
+          done
+
+  deploy:
+    needs: resolve
+    runs-on: [self-hosted, linux, atelie-production]
+    environment: production
+    timeout-minutes: 35
+    concurrency:
+      group: production-${{ inputs.component || 'audit' }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Check main before touching production
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data } = await github.rest.git.getRef({...context.repo, ref: 'heads/main'})
+            if (data.object.sha !== process.env.REVISION) {
+              core.setFailed('Superseded commit. Deploy the current main revision.')
+            }
       - uses: actions/checkout@v4
-      - id: image-prefix
-        run: echo "prefix=ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v3
-      - name: Log in to GHCR
-        if: inputs.component == 'audit'
-        uses: docker/login-action@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and publish Audit image
-        if: inputs.component == 'audit'
-        uses: docker/build-push-action@v6
-        with:
-          context: ./audit
-          push: true
-          tags: ${{ steps.image-prefix.outputs.prefix }}/audit:${{ github.sha }}
-      - name: Prepare configuration, secrets, and SSH
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - name: Deploy locally on EC2
+        shell: bash
         env:
-          INFRA_ENV_FILE: ${{ secrets.INFRA_PRODUCTION_ENV }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          AUDIT_REF: ${{ needs.resolve.outputs.prefix }}/audit@${{ needs.resolve.outputs.audit }}
+          PROD_ENV_FILE: ${{ secrets.INFRA_PRODUCTION_ENV }}
           AUDIT_ENV_FILE: ${{ secrets.AUDIT_PRODUCTION_ENV }}
           OBSERVABILITY_ENV_FILE: ${{ secrets.OBSERVABILITY_PRODUCTION_ENV }}
-          PREVIOUS_AUDIT_IMAGE: ${{ vars.AUDIT_IMAGE }}
-          DEPLOY_COMPONENT: ${{ inputs.component }}
-          DEPLOY_PRIVATE_KEY: ${{ secrets.DEPLOY_PRIVATE_KEY }}
-          DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ vars.DEPLOY_USER }}
-          DEPLOY_PORT: ${{ vars.DEPLOY_PORT }}
-          DEPLOY_DIR: ${{ vars.INFRA_DEPLOY_DIR }}
-          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
-          GHCR_USERNAME: ${{ vars.GHCR_USERNAME }}
         run: |
-          set -eu
-          test -n "$INFRA_ENV_FILE" -a -n "$AUDIT_ENV_FILE" -a -n "$OBSERVABILITY_ENV_FILE"
-          test -n "$DEPLOY_PRIVATE_KEY" -a -n "$DEPLOY_KNOWN_HOSTS" -a -n "$DEPLOY_HOST" -a -n "$DEPLOY_USER" -a -n "$DEPLOY_DIR"
-          if [ "$DEPLOY_COMPONENT" = audit ]; then
-            test -n "$GHCR_READ_TOKEN" -a -n "$GHCR_USERNAME"
-            audit_image="${{ steps.image-prefix.outputs.prefix }}/audit:${GITHUB_SHA}"
-          else
-            audit_image="$PREVIOUS_AUDIT_IMAGE"
-            if [ -z "$audit_image" ]; then
-              audit_image=$(printf '%s\n' "$INFRA_ENV_FILE" | sed -n 's/^AUDIT_IMAGE=//p' | tail -n 1)
-            fi
-            test -n "$audit_image"
-          fi
-          umask 077
-          mkdir -p audit observability "$RUNNER_TEMP/ssh"
-          printf '%s\n' "$INFRA_ENV_FILE" > .env
-          sed -i '/^AUDIT_IMAGE=/d' .env
-          printf 'AUDIT_IMAGE=%s\n' "$audit_image" >> .env
-          printf '%s\n' "$AUDIT_ENV_FILE" > audit/.env
-          printf '%s\n' "$OBSERVABILITY_ENV_FILE" > observability/.env
-          ./scripts/validate-prod-env.sh
-          docker compose --env-file .env -f prod.compose.yml config -q
-          printf '%s\n' "$DEPLOY_PRIVATE_KEY" > "$RUNNER_TEMP/ssh/id"
-          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/ssh/known_hosts"
-          chmod 600 "$RUNNER_TEMP/ssh/id" "$RUNNER_TEMP/ssh/known_hosts" .env audit/.env observability/.env
-          tar --exclude=.git --exclude=.env --exclude='*/.env' --exclude='**/.env' --exclude='**/.venv' --exclude='**/__pycache__' --exclude=.backups -czf "$RUNNER_TEMP/infra-bundle.tgz" .
-          target="$DEPLOY_USER@$DEPLOY_HOST"; port=${DEPLOY_PORT:-22}
-          ssh -i "$RUNNER_TEMP/ssh/id" -p "$port" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" "$target" "mkdir -p '$DEPLOY_DIR/.backups' && chmod 700 '$DEPLOY_DIR' '$DEPLOY_DIR/.backups'"
-          ssh -i "$RUNNER_TEMP/ssh/id" -p "$port" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" "$target" "if [ -f '$DEPLOY_DIR/.env' ]; then grep '^AUDIT_IMAGE=' '$DEPLOY_DIR/.env' | cut -d= -f2- > '$DEPLOY_DIR/.backups/$GITHUB_SHA.audit-image'; else : > '$DEPLOY_DIR/.backups/$GITHUB_SHA.audit-image'; fi; tar --exclude=.env --exclude='*/.env' --exclude=.git --exclude=.backups -czf '$DEPLOY_DIR/.backups/$GITHUB_SHA.tar.gz' -C '$DEPLOY_DIR' ."
-          scp -i "$RUNNER_TEMP/ssh/id" -P "$port" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" "$RUNNER_TEMP/infra-bundle.tgz" "$target:$DEPLOY_DIR/infra-bundle.tgz"
-          ssh -i "$RUNNER_TEMP/ssh/id" -p "$port" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" "$target" "tar -xzf '$DEPLOY_DIR/infra-bundle.tgz' -C '$DEPLOY_DIR'"
-          scp -i "$RUNNER_TEMP/ssh/id" -P "$port" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" .env "$target:$DEPLOY_DIR/.env"
-          scp -i "$RUNNER_TEMP/ssh/id" -P "$port" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" audit/.env "$target:$DEPLOY_DIR/audit/.env"
-          scp -i "$RUNNER_TEMP/ssh/id" -P "$port" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" observability/.env "$target:$DEPLOY_DIR/observability/.env"
-          if [ "$DEPLOY_COMPONENT" = audit ]; then
-            printf '%s' "$GHCR_READ_TOKEN" | ssh -i "$RUNNER_TEMP/ssh/id" -p "$port" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" "$target" "docker login ghcr.io --username '$GHCR_USERNAME' --password-stdin"
-          fi
-          ssh -i "$RUNNER_TEMP/ssh/id" -p "$port" -o UserKnownHostsFile="$RUNNER_TEMP/ssh/known_hosts" "$target" "cd '$DEPLOY_DIR' && chmod 600 .env audit/.env observability/.env && sh scripts/deploy-infra.sh '$DEPLOY_COMPONENT' '$GITHUB_SHA'"
+          set -euo pipefail
+          DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/ghcr.XXXXXXXX")"
+          export DOCKER_CONFIG
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset REGISTRY_TOKEN
+          bash scripts/deploy-infra.sh

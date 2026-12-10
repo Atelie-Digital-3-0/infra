@@ -86,7 +86,7 @@ check_absent() { # check_absent <nome> <json>
   local name="$1" json="$2" s
   [ -n "$json" ] || { log_fail "$name: sem dados para verificar PII"; return; }
   for s in "${SENSITIVE[@]}"; do
-    if printf '%s' "$json" | grep -qF -- "$s"; then log_fail "$name contém PII: $s"; else log_ok "$name sem '$s'"; fi
+    if grep -qF -- "$s" <<<"$json"; then log_fail "$name contém PII: $s"; else log_ok "$name sem '$s'"; fi
   done
 }
 check_absent "Loki" "$LOKI_JSON"
@@ -97,12 +97,12 @@ if [ -n "$TEMPO_JSON" ]; then
   if printf '%s' "$TEMPO_JSON" | jq -e '[.. | objects | select(.key? == "http.request.header.authorization")] | length == 0' >/dev/null; then
     log_ok "atributo authorization ausente no span"
   else log_fail "atributo authorization presente no span"; fi
-  if printf '%s' "$TEMPO_JSON" | grep -qF "3f8a1c2e-7b4d-4e6a-9c15-0d2b8e7f4a61"; then
+  if grep -qF "3f8a1c2e-7b4d-4e6a-9c15-0d2b8e7f4a61" <<<"$TEMPO_JSON"; then
     log_ok "checkout_id preservado no trace"
   else log_fail "checkout_id removido do trace (redação destrutiva)"; fi
 fi
 if [ -n "$LOKI_JSON" ]; then
-  if printf '%s' "$LOKI_JSON" | grep -qF "3f8a1c2e-7b4d-4e6a-9c15-0d2b8e7f4a61"; then
+  if grep -qF "3f8a1c2e-7b4d-4e6a-9c15-0d2b8e7f4a61" <<<"$LOKI_JSON"; then
     log_ok "checkout_id preservado no log"
   else log_fail "checkout_id removido do log (redação destrutiva)"; fi
   # Correlação: trace_id aparece como valor (metadata/label) no resultado do Loki.

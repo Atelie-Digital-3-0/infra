@@ -3,9 +3,9 @@ name: Infra CI
 on:
   workflow_dispatch:
   pull_request:
-    branches: [main, develop, feature/continuous-delivery]
-  push:
     branches: [main, develop]
+  push:
+    branches: [main, develop, feature/continuous-delivery]
 
 permissions:
   contents: read
@@ -24,10 +24,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: Install Audit dependencies
         working-directory: audit
-        run: uv sync --locked
+        run: uv sync --locked --group dev
       - name: Test Audit event contract
         working-directory: audit
-        run: uv run python -m unittest discover -s tests -v
+        run: uv run pytest -q
       - name: Lint Audit
         working-directory: audit
         run: uv run ruff check .

@@ -58,7 +58,7 @@ Cada deploy confirma novamente que o SHA solicitado ainda é o topo de `main`, b
 - Os jobs de build usam `GITHUB_TOKEN` com `packages: write`; os jobs de deploy usam `packages: read`. Configure o acesso do repositório a cada pacote GHCR.
 - O deploy requer a label `atelie-production` em um runner Linux instalado na EC2, Docker Compose com suporte a `include`, `!reset`, `!override` e `up --wait`, e o environment `production` nos quatro repositórios.
 - Secrets de ambiente: `CORE_PRODUCTION_ENV`, `REVIEW_PRODUCTION_ENV`, `INFRA_PRODUCTION_ENV`, `AUDIT_PRODUCTION_ENV` e `OBSERVABILITY_PRODUCTION_ENV`. O Front recebe configuração pública de build pelas variables `PUBLIC_ORIGIN`, `KEYCLOAK_REALM` e `KEYCLOAK_CLIENT_ID`.
-- O E2E do Front precisa de `BACKEND_REPO_TOKEN`, com leitura do repositório privado `Atelie-Digital`.
+- O E2E do Front precisa de `BACKEND_REPO_TOKEN`, com leitura dos repositórios privados `Atelie-Digital` e `infra`, pois usa o Compose compartilhado para iniciar as dependências reais do backend.
 - `AUTO_DEPLOY` é uma variable de repositório e permanece ausente ou `false` até a operação automática ser habilitada deliberadamente.
 - `.env` reais não são versionados. As releases na EC2 contêm os arquivos de ambiente com permissões restritas; planeje retenção segura.
 

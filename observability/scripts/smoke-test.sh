@@ -273,7 +273,12 @@ while [ "$SECONDS" -lt "$deadline" ]; do
   if [ -n "$out" ] && printf '%s' "$out" | jq -e '[.results.A.frames[]?.data.values[]?[]?] | length > 0' >/dev/null 2>&1; then GF_OK=1; break; fi
   sleep 3
 done
-if [ "$GF_OK" = "1" ]; then log_ok "Grafana /api/ds/query (tempo) retornou dados do trace"; else log_fail "Grafana /api/ds/query (tempo) sem dados para o trace"; fi
+if [ "$GF_OK" = "1" ]; then
+  log_ok "Grafana /api/ds/query (tempo) retornou dados do trace"
+else
+  [ -z "$out" ] || printf 'Grafana Tempo query response: %s\n' "$out" >&2
+  log_fail "Grafana /api/ds/query (tempo) sem dados para o trace"
+fi
 stop_if_failed
 
 # ---------------------------------------------------------------------------

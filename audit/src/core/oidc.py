@@ -25,6 +25,77 @@ def _callback_url() -> str:
     return f"{settings.AUDIT_PUBLIC_ORIGIN.rstrip('/')}/audit/auth/callback"
 
 
+def _validate_callback(error: str | None, code: str | None, state: str | None) -> None:
+    if error:
+        safe_error = (
+            error if re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', error) else 'oidc_error'
+        )
+        logger.warning('Keycloak recusou o fluxo OIDC: error=%s', safe_error)
+        raise HTTPException(
+            status_code=401,
+            detail=f'O Keycloak recusou a autenticação ({safe_error}).',
+        )
+    if not code:
+        logger.warning('Callback OIDC recebido sem authorization code.')
+        raise HTTPException(
+            status_code=401,
+            detail='O Keycloak retornou sem o código de autorização.',
+        )
+    if not state:
+        logger.warning('Callback OIDC recebido sem state.')
+        raise HTTPException(
+            status_code=401, detail='O callback do Keycloak veio sem state.'
+        )
+
+
+def _consume_login_attempt(request: Request, state: str) -> str | HTMLResponse:
+    pending = request.session.get('oidc_pending', {}).copy()
+    attempt = pending.pop(state, None)
+    if not attempt or attempt[1] <= time.time():
+        return HTMLResponse(
+            'Esta tentativa de login expirou. '
+            '<a href="/audit/">Entrar novamente pelo Keycloak</a>.',
+            status_code=401,
+            headers={'Cache-Control': 'no-store'},
+        )
+    request.session['oidc_pending'] = pending
+    return attempt[0]
+
+
+def _complete_admin_session(
+    request: Request, token: dict, userinfo: dict
+) -> RedirectResponse:
+    roles = userinfo.get('roles', [])
+    if not isinstance(roles, list) or settings.KEYCLOAK_ADMIN_ROLE not in roles:
+        request.session.clear()
+        raise HTTPException(
+            status_code=403,
+            detail='Acesso ao painel restrito à role ADMIN.',
+        )
+
+    expires_in = token.get('expires_in', settings.SESSION_TTL_SECONDS)
+    try:
+        session_ttl = max(1, min(int(expires_in), settings.SESSION_TTL_SECONDS))
+    except (TypeError, ValueError):
+        session_ttl = settings.SESSION_TTL_SECONDS
+
+    request.session.clear()
+    request.session.update(
+        {
+            'audit_user': {
+                'sub': userinfo.get('sub'),
+                'username': userinfo.get('preferred_username')
+                or userinfo.get('email')
+                or 'Administrador',
+                'name': userinfo.get('name') or userinfo.get('preferred_username'),
+                'roles': roles,
+                'expires_at': int(time.time()) + session_ttl,
+            }
+        }
+    )
+    return RedirectResponse('/audit/audit-log/list', status_code=303)
+
+
 @router.get('/audit/auth/login', include_in_schema=False)
 async def start_keycloak_login(request: Request) -> RedirectResponse:
     state = secrets.token_urlsafe(32)
@@ -65,37 +136,12 @@ async def finish_keycloak_login(
     state: str | None = None,
     error: str | None = None,
 ) -> Response:
-    if error:
-        safe_error = (
-            error if re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', error) else 'oidc_error'
-        )
-        logger.warning('Keycloak recusou o fluxo OIDC: error=%s', safe_error)
-        raise HTTPException(
-            status_code=401,
-            detail=f'O Keycloak recusou a autenticação ({safe_error}).',
-        )
-    if not code:
-        logger.warning('Callback OIDC recebido sem authorization code.')
-        raise HTTPException(
-            status_code=401,
-            detail='O Keycloak retornou sem o código de autorização.',
-        )
-    if not state:
-        logger.warning('Callback OIDC recebido sem state.')
-        raise HTTPException(
-            status_code=401, detail='O callback do Keycloak veio sem state.'
-        )
-    pending = request.session.get('oidc_pending', {}).copy()
-    attempt = pending.pop(state, None)
-    if not attempt or attempt[1] <= time.time():
-        return HTMLResponse(
-            'Esta tentativa de login expirou. '
-            '<a href="/audit/">Entrar novamente pelo Keycloak</a>.',
-            status_code=401,
-            headers={'Cache-Control': 'no-store'},
-        )
-    request.session['oidc_pending'] = pending
-    verifier = attempt[0]
+    _validate_callback(error, code, state)
+    assert code is not None
+    assert state is not None
+    verifier = _consume_login_attempt(request, state)
+    if isinstance(verifier, HTMLResponse):
+        return verifier
 
     internal_base = settings.KEYCLOAK_INTERNAL_BASE_URL.rstrip('/')
     token_url = internal_base + _realm_path('token')
@@ -164,35 +210,6 @@ async def finish_keycloak_login(
             status_code=502, detail='Não foi possível validar o login no Keycloak.'
         ) from exc
 
-    if not isinstance(userinfo, dict):
+    if not isinstance(token, dict) or not isinstance(userinfo, dict):
         raise HTTPException(status_code=401, detail='Resposta OIDC inválida.')
-
-    roles = userinfo.get('roles', [])
-    if not isinstance(roles, list) or settings.KEYCLOAK_ADMIN_ROLE not in roles:
-        request.session.clear()
-        raise HTTPException(
-            status_code=403,
-            detail='Acesso ao painel restrito à role ADMIN.',
-        )
-
-    expires_in = token.get('expires_in', settings.SESSION_TTL_SECONDS)
-    try:
-        session_ttl = max(1, min(int(expires_in), settings.SESSION_TTL_SECONDS))
-    except (TypeError, ValueError):
-        session_ttl = settings.SESSION_TTL_SECONDS
-
-    request.session.clear()
-    request.session.update(
-        {
-            'audit_user': {
-                'sub': userinfo.get('sub'),
-                'username': userinfo.get('preferred_username')
-                or userinfo.get('email')
-                or 'Administrador',
-                'name': userinfo.get('name') or userinfo.get('preferred_username'),
-                'roles': roles,
-                'expires_at': int(time.time()) + session_ttl,
-            }
-        }
-    )
-    return RedirectResponse('/audit/audit-log/list', status_code=303)
+    return _complete_admin_session(request, token, userinfo)

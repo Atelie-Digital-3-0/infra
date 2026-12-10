@@ -104,7 +104,7 @@ else log_fail "corpo do log fora do schema do spec §5.1"; fi
 if printf '%s' "$METRIC_BODY" | jq -e '[.resourceMetrics[].scopeMetrics[].metrics[].name] == ["atelie.smoke.ping","atelie.smoke.duration"]' >/dev/null 2>&1; then
   log_ok "payload de métricas tem ping (Sum) e duration (Histogram)"
 else log_fail "payload de métricas sem as métricas esperadas"; fi
-if printf '%s' "$PROFILE_BODY" | grep -Eq '^[^ ]+ [0-9]+$'; then log_ok "perfil folded bem formado"
+if grep -Eq '^[^ ]+ [0-9]+$' <<<"$PROFILE_BODY"; then log_ok "perfil folded bem formado"
 else log_fail "perfil folded malformado"; fi
 stop_if_failed
 
@@ -129,7 +129,7 @@ running_services() {
   docker compose -f "$ROOT/compose.yaml" --profile '*' ps --services --status running 2>/dev/null || true
 }
 RUNNING="$(running_services)"
-is_running() { printf '%s\n' "$RUNNING" | grep -qx "$1"; }
+is_running() { grep -qx -- "$1" <<<"$RUNNING"; }
 
 # ---------------------------------------------------------------------------
 # 1. Pré-checagem de readiness
